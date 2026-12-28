@@ -7,6 +7,8 @@ namespace App\Http\Controllers;
 use App\Actions\CreateDonation;
 use App\Http\Requests\StoreDonationRequest;
 use App\Jobs\ProcessPaidDonation;
+use App\Models\Creator;
+use App\Models\Donation;
 use App\Models\WebhookLog;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\JsonResponse;
@@ -14,39 +16,139 @@ use Illuminate\Http\Request;
 
 class DonationController
 {
+    public function estimate(Request $request, string $username): JsonResponse
+    {
+        $creator = Creator::where('username', $username)->firstOrFail();
+        $minGlobal = (int) config('donation.min_amount_global', 1000);
+        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+        $minAmount = max($minGlobal, (int) $creator->min_amount);
+
+        $data = $request->validate([
+            'amount' => ['required', 'integer', "min:{$minAmount}", "max:{$maxGlobal}"],
+        ]);
+
+        return response()->json(CreateDonation::estimateFee($creator, (int) $data['amount']));
+    }
+
     public function store(StoreDonationRequest $request, CreateDonation $action): JsonResponse
     {
-        $d = $action->handle($request->validated());
+        $idempotencyKey = $this->extractIdempotencyKey($request);
+        $d = $action->handle($request->validated(), $idempotencyKey);
 
         return response()->json([
             'order_id' => $d->order_id,
             'status' => $d->status->value,
+            'requested_amount' => (int) $d->requested_amount,
+            'gross_amount' => (int) $d->gross_amount,
+            'fee_amount' => (string) $d->fee_amount,
+            'net_amount' => (string) $d->net_amount,
+            'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
             'payment_url_or_qr' => $d->payment_url_or_qr,
-            'expires_at' => $d->expires_at->toIso8601String(),
+            'expires_at' => $d->expires_at?->toIso8601String(),
         ], 201);
+    }
+
+    public function show(string $orderId): JsonResponse
+    {
+        abort_unless(preg_match('/^[A-Za-z0-9\-_]{1,64}$/', $orderId) === 1, 404);
+
+        $d = Donation::with('creator:id,username,display_name')
+            ->where('order_id', $orderId)
+            ->firstOrFail();
+
+        return response()->json([
+            'order_id' => $d->order_id,
+            'creator_username' => $d->creator->username,
+            'creator_display_name' => $d->creator->display_name,
+            'donor_name' => $d->donor_name,
+            'requested_amount' => (int) $d->requested_amount,
+            'gross_amount' => (int) $d->gross_amount,
+            'fee_amount' => (string) $d->fee_amount,
+            'net_amount' => (string) $d->net_amount,
+            'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
+            'status' => $d->status->value,
+            'payment_url_or_qr' => $d->status->value === 'pending' ? $d->payment_url_or_qr : null,
+            'expires_at' => $d->expires_at?->toIso8601String(),
+            'paid_at' => $d->paid_at?->toIso8601String(),
+        ]);
     }
 
     public function webhook(Request $request, PaymentGateway $gateway): JsonResponse
     {
-        $payload = $request->all();
+        $payload = $request->only([
+            'order_id',
+            'transaction_id',
+            'status_code',
+            'gross_amount',
+            'signature_key',
+            'transaction_status',
+            'fraud_status',
+            'payment_type',
+            'currency',
+            'transaction_time',
+            'settlement_time',
+        ]);
+
+        $orderId = is_string($payload['order_id'] ?? null) ? substr(trim($payload['order_id']), 0, 64) : null;
+
+        if (! $gateway->isConfigured()) {
+            WebhookLog::create([
+                'provider' => 'midtrans',
+                'order_id' => $orderId,
+                'signature_valid' => false,
+                'http_status' => 403,
+                'payload' => $payload,
+                'error_message' => 'MIDTRANS_SERVER_KEY is empty or not configured.',
+            ]);
+
+            return response()->json(['message' => 'Webhook rejected: gateway not configured'], 403);
+        }
+
         $valid = $gateway->verify($payload);
-        $orderId = is_string($payload['order_id'] ?? null) ? substr($payload['order_id'], 0, 64) : null;
+        $errorMessage = null;
+        $httpStatus = $valid ? 200 : 403;
+
+        if (! $valid) {
+            $errorMessage = 'Invalid signature or payload format';
+        } elseif ($orderId === null || ! Donation::where('order_id', $orderId)->exists()) {
+            $errorMessage = 'Unknown order_id';
+        }
 
         $log = WebhookLog::create([
             'provider' => 'midtrans',
             'order_id' => $orderId,
             'signature_valid' => $valid,
-            'http_status' => $valid ? 200 : 403,
+            'http_status' => $httpStatus,
             'payload' => $payload,
+            'error_message' => $errorMessage,
         ]);
 
         if (! $valid) {
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 
+        if ($orderId === null || ! Donation::where('order_id', $orderId)->exists()) {
+            return response()->json(['message' => 'Ignored'], 200);
+        }
+
         ProcessPaidDonation::dispatch($orderId);
         $log->update(['processed_at' => now()]);
 
         return response()->json(['message' => 'OK']);
+    }
+
+    private function extractIdempotencyKey(Request $request): ?string
+    {
+        $raw = $request->header('Idempotency-Key');
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+
+        $key = trim($raw);
+        if (! preg_match('/^[A-Za-z0-9\-_]{8,64}$/', $key)) {
+            abort(422, 'Format Idempotency-Key tidak valid (8-64 karakter alfanumerik, -, _).');
+        }
+
+        return $key;
     }
 }

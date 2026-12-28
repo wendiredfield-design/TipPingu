@@ -2,25 +2,61 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\AdminPayoutController;
 use App\Http\Controllers\CreatorController;
 use App\Http\Controllers\DonationController;
 use App\Http\Controllers\OverlayController;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 
+// Preserve Sanctum authenticated user endpoint
 Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::post('donations', [DonationController::class, 'store'])->middleware('throttle:10,1');
-Route::post('webhooks/midtrans', [DonationController::class, 'webhook']);
-Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:5,1');
-Route::get('overlay/{token}/pending', [OverlayController::class, 'pending']);
-Route::post('overlay/{token}/ack/{id}', [OverlayController::class, 'ack']);
+// Public donation endpoints (independent rate-limit buckets)
+Route::get('creators/{username}/estimate', [DonationController::class, 'estimate'])->middleware('throttle:60,1,estimate');
+Route::post('donations', [DonationController::class, 'store'])->middleware('throttle:10,1,donations');
+Route::get('donations/{orderId}', [DonationController::class, 'show'])->middleware('throttle:60,1,donation_status');
 
-Route::middleware('auth:sanctum')->prefix('creator')->controller(CreatorController::class)->group(function (): void {
-    Route::get('donations', 'donations');
-    Route::post('overlay/skip', 'skip');
-    Route::post('overlay/replay/{id}', 'replay');
-    Route::post('overlay/regenerate-token', 'regenerate');
+// Midtrans webhook (signature & server key strictly verified)
+Route::post('webhooks/midtrans', [DonationController::class, 'webhook'])->middleware('throttle:120,1,midtrans_webhook');
+
+// Auth endpoints
+Route::post('register', [CreatorController::class, 'register'])->middleware('throttle:5,1,auth_register');
+Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:5,1,auth_login');
+
+// Overlay capability-URL endpoints (OBS / TikTok LIVE Studio)
+Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
+    Route::get('pending', 'pending');
+    Route::post('ack/{id}', 'ack');
+});
+
+// Broadcasting auth for API Bearer token clients (dashboard private channels)
+Broadcast::routes(['middleware' => ['auth:sanctum']]);
+
+// Authenticated creator endpoints
+Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function (): void {
+    Route::post('logout', [CreatorController::class, 'logout']);
+
+    Route::prefix('creator')->controller(CreatorController::class)->group(function (): void {
+        Route::get('me', 'me')->middleware(CheckAbilities::class.':creator:read');
+        Route::get('donations', 'donations')->middleware(CheckAbilities::class.':creator:read');
+        Route::get('wallet', 'wallet')->middleware(CheckAbilities::class.':creator:read');
+        Route::get('payouts', 'payouts')->middleware(CheckAbilities::class.':creator:payout');
+        Route::post('payouts', 'requestPayout')->middleware([CheckAbilities::class.':creator:payout', 'throttle:5,1,payout_create']);
+        Route::post('overlay/skip', 'skip')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/replay/{id}', 'replay')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/regenerate-token', 'regenerate')->middleware(CheckAbilities::class.':creator:overlay');
+    });
+
+    // Admin payout approval endpoints
+    Route::prefix('admin/payouts')->middleware(CheckAbilities::class.':admin:payout')->controller(AdminPayoutController::class)->group(function (): void {
+        Route::get('/', 'index');
+        Route::post('{id}/approve', 'approve');
+        Route::post('{id}/pay', 'markPaid');
+        Route::post('{id}/reject', 'reject');
+    });
 });

@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payout;
+
+use App\Enums\PayoutStatus;
+use App\Models\Creator;
+use App\Models\PayoutRequest;
+use App\Models\User;
+use App\Services\Wallet\WalletService;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+class PayoutService
+{
+    public function __construct(private WalletService $wallet) {}
+
+    public function request(Creator $creator, array $data, ?string $idempotencyKey = null): PayoutRequest
+    {
+        $bankCode = strtolower(trim((string) $data['bank_code']));
+        $allowedBanks = config('donation.banks', []);
+        if (! array_key_exists($bankCode, $allowedBanks)) {
+            throw new \InvalidArgumentException('Kode bank/e-wallet tidak didukung.');
+        }
+
+        $accountNumber = preg_replace('/\D+/', '', (string) $data['account_number']);
+        if (! preg_match('/^\d{8,20}$/', $accountNumber)) {
+            throw new \InvalidArgumentException('Nomor rekening harus terdiri dari 8-20 digit angka.');
+        }
+
+        $amount = bcadd((string) $data['amount'], '0', 2);
+        $minPayout = bcadd((string) config('donation.min_payout', 50_000), '0', 2);
+        if (bccomp($amount, $minPayout, 2) < 0) {
+            throw new \InvalidArgumentException('Minimal penarikan adalah Rp'.number_format((float) $minPayout, 0, ',', '.').'.');
+        }
+
+        $adminFee = bcadd((string) config('donation.payout_admin_fee', '2500.00'), '0', 2);
+        $totalDebit = bcadd($amount, $adminFee, 2);
+
+        $create = function () use ($creator, $data, $bankCode, $accountNumber, $amount, $adminFee, $totalDebit, $idempotencyKey): PayoutRequest {
+            if ($idempotencyKey !== null) {
+                $existing = PayoutRequest::where('idempotency_key', $idempotencyKey)
+                    ->where('creator_id', $creator->id)
+                    ->first();
+
+                if ($existing) {
+                    if (
+                        bccomp((string) $existing->amount, $amount, 2) !== 0
+                        || $existing->bank_code !== $bankCode
+                        || $existing->account_number !== $accountNumber
+                    ) {
+                        throw new \DomainException('Idempotency-Key sudah digunakan untuk pengajuan payout yang berbeda.');
+                    }
+
+                    return $existing;
+                }
+            }
+
+            return DB::transaction(function () use ($creator, $data, $bankCode, $accountNumber, $amount, $adminFee, $totalDebit, $idempotencyKey): PayoutRequest {
+                Creator::whereKey($creator->id)->lockForUpdate()->firstOrFail();
+
+                $balance = $this->wallet->getBalance($creator);
+                if (bccomp($balance, $totalDebit, 2) < 0) {
+                    throw new \DomainException('Saldo tidak mencukupi (termasuk biaya admin Rp'.number_format((float) $adminFee, 0, ',', '.').').');
+                }
+
+                $payout = $creator->payoutRequests()->create([
+                    'idempotency_key' => $idempotencyKey,
+                    'amount' => $amount,
+                    'admin_fee' => $adminFee,
+                    'bank_code' => $bankCode,
+                    'account_number' => $accountNumber,
+                    'account_holder' => trim(strip_tags((string) $data['account_holder'])),
+                    'status' => PayoutStatus::Requested->value,
+                ]);
+
+                $this->wallet->debitPayout($payout, $totalDebit);
+
+                return $payout;
+            }, 3);
+        };
+
+        if ($idempotencyKey === null) {
+            return $create();
+        }
+
+        return Cache::lock("payout:idem:{$creator->id}:{$idempotencyKey}", 10)->block(5, $create);
+    }
+
+    public function approve(PayoutRequest $payout, User $admin): PayoutRequest
+    {
+        return DB::transaction(function () use ($payout, $admin): PayoutRequest {
+            $locked = PayoutRequest::whereKey($payout->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== PayoutStatus::Requested) {
+                throw new \DomainException('Hanya payout berstatus requested yang dapat disetujui.');
+            }
+
+            $locked->update([
+                'status' => PayoutStatus::Approved->value,
+                'reviewed_by' => $admin->id,
+                'processed_at' => now(),
+            ]);
+
+            return $locked->fresh();
+        }, 3);
+    }
+
+    public function markPaid(PayoutRequest $payout, User $admin, string $transferReference): PayoutRequest
+    {
+        $ref = trim($transferReference);
+        if ($ref === '') {
+            throw new \InvalidArgumentException('Referensi transfer wajib diisi.');
+        }
+
+        return DB::transaction(function () use ($payout, $admin, $ref): PayoutRequest {
+            $locked = PayoutRequest::whereKey($payout->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== PayoutStatus::Approved) {
+                throw new \DomainException('Hanya payout berstatus approved yang dapat ditandai paid.');
+            }
+
+            $locked->update([
+                'status' => PayoutStatus::Paid->value,
+                'reviewed_by' => $admin->id,
+                'transfer_reference' => $ref,
+                'processed_at' => now(),
+            ]);
+
+            return $locked->fresh();
+        }, 3);
+    }
+
+    public function reject(PayoutRequest $payout, User $admin, string $reason): PayoutRequest
+    {
+        $cleanReason = trim(strip_tags($reason)) ?: 'Ditolak oleh admin';
+
+        return DB::transaction(function () use ($payout, $admin, $cleanReason): PayoutRequest {
+            $locked = PayoutRequest::whereKey($payout->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($locked->status, [PayoutStatus::Requested, PayoutStatus::Approved], true)) {
+                throw new \DomainException('Payout tidak dapat ditolak dari status saat ini.');
+            }
+
+            $totalDebit = bcadd((string) $locked->amount, (string) $locked->admin_fee, 2);
+            $this->wallet->refundPayout($locked, $totalDebit, $cleanReason);
+
+            $locked->update([
+                'status' => PayoutStatus::Rejected->value,
+                'reviewed_by' => $admin->id,
+                'rejection_reason' => mb_substr($cleanReason, 0, 255),
+                'processed_at' => now(),
+            ]);
+
+            return $locked->fresh();
+        }, 3);
+    }
+}

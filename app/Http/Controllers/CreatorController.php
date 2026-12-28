@@ -6,41 +6,195 @@ namespace App\Http\Controllers;
 
 use App\Events\DonationAlertDispatched;
 use App\Events\OverlayControlSkip;
+use App\Http\Requests\StorePayoutRequest;
+use App\Models\Creator;
 use App\Models\User;
+use App\Services\Payout\PayoutService;
+use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 
 class CreatorController
 {
-    public function login(Request $request): JsonResponse
+    public function register(Request $request): JsonResponse
     {
-        $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
-        $user = User::where('email', $data['email'])->first();
-        abort_unless($user && Hash::check($data['password'], $user->password), 401, 'Login gagal');
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:60'],
+            'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-zA-Z0-9_]+$/', 'unique:creators,username'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+        ]);
 
-        return response()->json(['token' => $user->createToken('dashboard', ['*'], now()->addDay())->plainTextToken]);
+        [$user, $creator] = DB::transaction(function () use ($data): array {
+            $user = User::create([
+                'name' => trim($data['name']),
+                'email' => strtolower(trim($data['email'])),
+                'password' => $data['password'],
+            ]);
+
+            $creator = $user->creator()->create([
+                'username' => strtolower($data['username']),
+                'display_name' => trim($data['name']),
+            ]);
+
+            return [$user, $creator->fresh()];
+        });
+
+        $token = $this->issueToken($user);
+
+        return response()->json([
+            'token' => $token,
+            'expires_in_hours' => (int) config('donation.token_ttl_hours', 24),
+            'creator' => $this->formatCreator($creator),
+        ], 201);
     }
 
-    public function donations(Request $request): JsonResponse
+    public function login(Request $request): JsonResponse
     {
-        $f = $request->validate(['status' => 'nullable|in:pending,paid,expired,failed,refunded', 'date' => 'nullable|date']);
-        $creator = $request->user()->creator;
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $user = User::where('email', strtolower(trim($data['email'])))->first();
+        abort_unless($user && Hash::check($data['password'], $user->password), 401, 'Email atau password salah.');
+
+        $token = $this->issueToken($user);
+
+        return response()->json([
+            'token' => $token,
+            'expires_in_hours' => (int) config('donation.token_ttl_hours', 24),
+            'is_admin' => (bool) $user->is_admin,
+            'creator' => $user->creator ? $this->formatCreator($user->creator) : null,
+        ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()->currentAccessToken()?->delete();
+
+        return response()->json(['message' => 'Logout berhasil']);
+    }
+
+    public function me(Request $request, WalletService $wallet): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+
+        return response()->json([
+            'creator' => $this->formatCreator($creator),
+            'user' => [
+                'id' => $request->user()->id,
+                'name' => $request->user()->name,
+                'email' => $request->user()->email,
+                'is_admin' => (bool) $request->user()->is_admin,
+            ],
+            'balance' => $wallet->getBalance($creator),
+            'banks' => config('donation.banks', []),
+            'min_payout' => (int) config('donation.min_payout', 50_000),
+            'payout_admin_fee' => (string) config('donation.payout_admin_fee', '2500.00'),
+        ]);
+    }
+
+    public function donations(Request $request, WalletService $wallet): JsonResponse
+    {
+        $f = $request->validate([
+            'status' => ['nullable', 'in:pending,paid,expired,failed,refunded'],
+            'date' => ['nullable', 'date'],
+        ]);
+        $creator = $this->requireCreator($request);
 
         $page = $creator->donations()
             ->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($f['date'] ?? null, fn ($q, $d) => $q->whereDate('created_at', $d))
-            ->latest('id')->paginate(30);
+            ->latest('id')
+            ->paginate(30);
 
-        return response()->json($page->toArray() + ['overlay_url' => url("/overlay/{$creator->overlay_token}")]);
+        $paidTotal = (string) ($creator->donations()->where('status', 'paid')->sum('net_amount') ?? '0');
+        $paidCount = $creator->donations()->where('status', 'paid')->count();
+
+        return response()->json($page->toArray() + [
+            'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+            'donate_url' => url("/u/{$creator->username}"),
+            'creator' => $this->formatCreator($creator),
+            'summary' => [
+                'balance' => $wallet->getBalance($creator),
+                'paid_total_net' => bcadd($paidTotal, '0', 2),
+                'paid_count' => $paidCount,
+            ],
+        ]);
+    }
+
+    public function wallet(Request $request, WalletService $wallet): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+
+        $ledgers = $creator->walletLedgers()
+            ->latest('id')
+            ->paginate(30);
+
+        $consistency = $wallet->verifyConsistency($creator);
+        $pendingPayouts = (string) ($creator->payoutRequests()
+            ->whereIn('status', ['requested', 'approved'])
+            ->sum('amount') ?? '0');
+
+        return response()->json([
+            'balance' => $consistency['ledger_balance'],
+            'pending_payout_total' => bcadd($pendingPayouts, '0', 2),
+            'consistency' => $consistency,
+            'ledgers' => $ledgers,
+        ]);
+    }
+
+    public function payouts(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+
+        return response()->json([
+            'data' => $creator->payoutRequests()->latest('id')->paginate(20),
+            'banks' => config('donation.banks', []),
+            'min_payout' => (int) config('donation.min_payout', 50_000),
+            'payout_admin_fee' => (string) config('donation.payout_admin_fee', '2500.00'),
+        ]);
+    }
+
+    public function requestPayout(StorePayoutRequest $request, PayoutService $payouts): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $idempotencyKey = $request->header('Idempotency-Key');
+
+        if ($idempotencyKey !== null && trim($idempotencyKey) !== '') {
+            $idempotencyKey = trim($idempotencyKey);
+            abort_unless(preg_match('/^[A-Za-z0-9\-_]{8,64}$/', $idempotencyKey) === 1, 422, 'Format Idempotency-Key tidak valid.');
+        } else {
+            $idempotencyKey = null;
+        }
+
+        try {
+            $payout = $payouts->request($creator, $request->validated(), $idempotencyKey);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        return response()->json([
+            'message' => 'Pengajuan payout berhasil dibuat.',
+            'payout' => $payout,
+        ], 201);
     }
 
     public function skip(Request $request): JsonResponse
     {
-        $creator = $request->user()->creator;
-        $item = $creator->overlayQueues()->whereIn('state', ['playing', 'queued'])
-            ->orderByRaw("state = 'playing' desc")->oldest('id')->first();
+        $creator = $this->requireCreator($request);
+        $item = $creator->overlayQueues()
+            ->whereIn('state', ['playing', 'queued'])
+            ->orderByRaw("CASE WHEN state = 'playing' THEN 0 ELSE 1 END")
+            ->oldest('id')
+            ->first();
 
         if ($item) {
             $item->update(['state' => 'skipped']);
@@ -52,8 +206,13 @@ class CreatorController
 
     public function replay(Request $request, int $id): JsonResponse
     {
-        $donation = $request->user()->creator->donations()->where('status', 'paid')->findOrFail($id);
-        $donation->overlayQueue()->update(['state' => 'queued', 'played_at' => null]);
+        $creator = $this->requireCreator($request);
+        $donation = $creator->donations()->where('status', 'paid')->findOrFail($id);
+
+        $donation->overlayQueue()->updateOrCreate(
+            ['donation_id' => $donation->id],
+            ['creator_id' => $creator->id, 'state' => 'queued', 'played_at' => null],
+        );
         DonationAlertDispatched::dispatch($donation);
 
         return response()->json(['message' => 'OK']);
@@ -61,9 +220,46 @@ class CreatorController
 
     public function regenerate(Request $request): JsonResponse
     {
-        $creator = $request->user()->creator;
+        $creator = $this->requireCreator($request);
         $creator->forceFill(['overlay_token' => (string) Str::uuid()])->save();
 
-        return response()->json(['overlay_url' => url("/overlay/{$creator->overlay_token}")]);
+        return response()->json([
+            'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+        ]);
+    }
+
+    private function issueToken(User $user): string
+    {
+        $abilities = ['creator:read', 'creator:overlay', 'creator:payout'];
+        if ($user->is_admin) {
+            $abilities[] = 'admin:payout';
+        }
+
+        $ttlHours = max(1, (int) config('donation.token_ttl_hours', 24));
+
+        return $user->createToken('dashboard', $abilities, now()->addHours($ttlHours))->plainTextToken;
+    }
+
+    private function requireCreator(Request $request): Creator
+    {
+        $creator = $request->user()?->creator;
+        abort_unless($creator !== null, 403, 'Akun ini belum memiliki profil kreator.');
+
+        return $creator;
+    }
+
+    private function formatCreator(Creator $creator): array
+    {
+        return [
+            'id' => $creator->id,
+            'username' => $creator->username,
+            'display_name' => $creator->display_name,
+            'min_amount' => (int) $creator->min_amount,
+            'max_message_length' => (int) $creator->max_message_length,
+            'tts_enabled' => (bool) $creator->tts_enabled,
+            'fee_bearer' => $creator->fee_bearer?->value ?? 'creator',
+            'donate_url' => url("/u/{$creator->username}"),
+            'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+        ];
     }
 }
