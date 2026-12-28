@@ -1,5 +1,6 @@
 @props([
     'pageTitle' => 'Overview',
+    'dynamicProfile' => false,
 ])
 
 <header class="sticky top-0 z-30 border-b border-sk-border bg-sk-sidebar/85 backdrop-blur-md">
@@ -28,24 +29,37 @@
                 <span class="truncate text-sm font-bold tracking-[0.1em] text-white">SUPPORTKU</span>
             </div>
 
-            <h1 class="hidden truncate text-lg font-semibold tracking-tight text-white lg:block">{{ $pageTitle }}</h1>
+            <h1 id="skNavbarTitle" class="hidden truncate text-lg font-semibold tracking-tight text-white lg:block">{{ $pageTitle }}</h1>
         </div>
 
-        <div class="flex shrink-0 items-center gap-3">
+        <div class="flex shrink-0 items-center gap-2.5 sm:gap-3">
             @isset($actions)
                 {{ $actions }}
             @endisset
 
-            @auth
-                <div class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-3 py-1.5">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">
-                        {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
-                    </span>
-                    <span class="hidden max-w-[140px] truncate text-sm font-medium text-white sm:block">
-                        {{ auth()->user()->name }}
-                    </span>
+            @if ($dynamicProfile)
+                <div id="skNavProfile" hidden class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-2.5 py-1.5 sm:px-3">
+                    <span id="skNavAvatar" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">?</span>
+                    <div class="hidden min-w-0 sm:block">
+                        <div class="flex items-center gap-2">
+                            <span id="skNavName" class="max-w-[140px] truncate text-xs font-semibold text-white"></span>
+                            <span id="skNavRole" class="inline-flex items-center rounded-full border border-sk-violet/40 bg-sk-purple/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-sk-violet"></span>
+                        </div>
+                        <p id="skNavEmail" class="max-w-[180px] truncate text-[11px] text-sk-muted"></p>
+                    </div>
                 </div>
-            @endauth
+            @else
+                @auth
+                    <div class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-3 py-1.5">
+                        <span class="flex h-7 w-7 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">
+                            {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                        </span>
+                        <span class="hidden max-w-[140px] truncate text-sm font-medium text-white sm:block">
+                            {{ auth()->user()->name }}
+                        </span>
+                    </div>
+                @endauth
+            @endif
         </div>
     </div>
 </header>

@@ -2,6 +2,8 @@
     'title' => 'Supportku',
     'pageTitle' => 'Overview',
     'active' => 'overview',
+    'sidebarMode' => 'links',
+    'dynamicProfile' => false,
 ])
 
 <!doctype html>
@@ -21,7 +23,7 @@
         <!-- Desktop sidebar -->
         <aside class="hidden w-64 shrink-0 border-r border-sk-border bg-sk-sidebar lg:block">
             <div class="sticky top-0 flex h-screen flex-col">
-                <x-sidebar :active="$active" />
+                <x-sidebar :active="$active" :mode="$sidebarMode" />
             </div>
         </aside>
 
@@ -54,13 +56,13 @@
                         </svg>
                     </button>
                 </div>
-                <x-sidebar :active="$active" />
+                <x-sidebar :active="$active" :mode="$sidebarMode" />
             </div>
         </aside>
 
         <!-- Main content area -->
         <div class="flex min-w-0 flex-1 flex-col">
-            <x-navbar :page-title="$pageTitle">
+            <x-navbar :page-title="$pageTitle" :dynamic-profile="$dynamicProfile">
                 @isset($headerActions)
                     <x-slot:actions>{{ $headerActions }}</x-slot:actions>
                 @endisset
