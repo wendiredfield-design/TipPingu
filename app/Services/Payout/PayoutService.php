@@ -9,6 +9,7 @@ use App\Models\Creator;
 use App\Models\PayoutRequest;
 use App\Models\User;
 use App\Services\Wallet\WalletService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -40,45 +41,53 @@ class PayoutService
 
         $create = function () use ($creator, $data, $bankCode, $accountNumber, $amount, $adminFee, $totalDebit, $idempotencyKey): PayoutRequest {
             if ($idempotencyKey !== null) {
-                $existing = PayoutRequest::where('idempotency_key', $idempotencyKey)
-                    ->where('creator_id', $creator->id)
+                $existing = PayoutRequest::where('creator_id', $creator->id)
+                    ->where('idempotency_key', $idempotencyKey)
                     ->first();
 
                 if ($existing) {
-                    if (
-                        bccomp((string) $existing->amount, $amount, 2) !== 0
-                        || $existing->bank_code !== $bankCode
-                        || $existing->account_number !== $accountNumber
-                    ) {
-                        throw new \DomainException('Idempotency-Key sudah digunakan untuk pengajuan payout yang berbeda.');
-                    }
-
-                    return $existing;
+                    return $this->assertSameIdempotencyPayload($existing, $amount, $bankCode, $accountNumber);
                 }
             }
 
-            return DB::transaction(function () use ($creator, $data, $bankCode, $accountNumber, $amount, $adminFee, $totalDebit, $idempotencyKey): PayoutRequest {
-                Creator::whereKey($creator->id)->lockForUpdate()->firstOrFail();
+            try {
+                return DB::transaction(function () use ($creator, $data, $bankCode, $accountNumber, $amount, $adminFee, $totalDebit, $idempotencyKey): PayoutRequest {
+                    Creator::whereKey($creator->id)->lockForUpdate()->firstOrFail();
 
-                $balance = $this->wallet->getBalance($creator);
-                if (bccomp($balance, $totalDebit, 2) < 0) {
-                    throw new \DomainException('Saldo tidak mencukupi (termasuk biaya admin Rp'.number_format((float) $adminFee, 0, ',', '.').').');
+                    $balance = $this->wallet->getLockedBalance($creator);
+                    if (bccomp($balance, $totalDebit, 2) < 0) {
+                        throw new \DomainException('Saldo tidak mencukupi (termasuk biaya admin Rp'.number_format((float) $adminFee, 0, ',', '.').').');
+                    }
+
+                    $payout = $creator->payoutRequests()->create([
+                        'idempotency_key' => $idempotencyKey,
+                        'amount' => $amount,
+                        'admin_fee' => $adminFee,
+                        'bank_code' => $bankCode,
+                        'account_number' => $accountNumber,
+                        'account_holder' => trim(strip_tags((string) $data['account_holder'])),
+                        'status' => PayoutStatus::Requested->value,
+                    ]);
+
+                    $this->wallet->debitPayout($payout, $totalDebit);
+
+                    return $payout;
+                }, 3);
+            } catch (UniqueConstraintViolationException $e) {
+                if ($idempotencyKey === null) {
+                    throw $e;
                 }
 
-                $payout = $creator->payoutRequests()->create([
-                    'idempotency_key' => $idempotencyKey,
-                    'amount' => $amount,
-                    'admin_fee' => $adminFee,
-                    'bank_code' => $bankCode,
-                    'account_number' => $accountNumber,
-                    'account_holder' => trim(strip_tags((string) $data['account_holder'])),
-                    'status' => PayoutStatus::Requested->value,
-                ]);
+                $existing = PayoutRequest::where('creator_id', $creator->id)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
 
-                $this->wallet->debitPayout($payout, $totalDebit);
+                if (! $existing) {
+                    throw new \DomainException('Permintaan payout sedang diproses, silakan coba lagi.');
+                }
 
-                return $payout;
-            }, 3);
+                return $this->assertSameIdempotencyPayload($existing, $amount, $bankCode, $accountNumber);
+            }
         };
 
         if ($idempotencyKey === null) {
@@ -155,5 +164,18 @@ class PayoutService
 
             return $locked->fresh();
         }, 3);
+    }
+
+    private function assertSameIdempotencyPayload(PayoutRequest $existing, string $amount, string $bankCode, string $accountNumber): PayoutRequest
+    {
+        if (
+            bccomp((string) $existing->amount, $amount, 2) !== 0
+            || $existing->bank_code !== $bankCode
+            || $existing->account_number !== $accountNumber
+        ) {
+            throw new \DomainException('Idempotency-Key sudah digunakan untuk pengajuan payout yang berbeda.');
+        }
+
+        return $existing;
     }
 }

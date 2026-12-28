@@ -25,6 +25,15 @@ class WalletService
         return bcadd((string) ($latest ?? '0'), '0', 2);
     }
 
+    public function getLockedBalance(Creator $creator): string
+    {
+        return $this->inTransaction(function () use ($creator): string {
+            Creator::whereKey($creator->id)->lockForUpdate()->firstOrFail();
+
+            return $this->lockedBalance($creator->id);
+        });
+    }
+
     public function verifyConsistency(Creator $creator): array
     {
         $credits = (string) (WalletLedger::where('creator_id', $creator->id)

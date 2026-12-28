@@ -127,13 +127,17 @@ class CreateDonation
     private function clean(string $text, array $words): string
     {
         $text = strip_tags($text);
-        $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text) ?? '';
+        $text = BlockedWord::normalizeText($text);
         $text = preg_replace('/(.)\1{4,}/u', '$1$1$1', $text) ?? '';
 
         foreach ($words as $word) {
-            if ($word !== '') {
-                $text = str_ireplace($word, '***', $text);
+            $normalized = BlockedWord::normalizeWord((string) $word);
+            if ($normalized === '') {
+                continue;
             }
+
+            $pattern = '/(?<![\p{L}\p{N}])'.preg_quote($normalized, '/').'(?![\p{L}\p{N}])/iu';
+            $text = preg_replace($pattern, '***', $text) ?? $text;
         }
 
         return trim($text);

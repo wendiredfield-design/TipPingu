@@ -203,4 +203,41 @@ class PayoutTest extends TestCase
             'transfer_reference' => 'OTHER-ADMIN-TRX-456',
         ])->assertOk()->assertJsonPath('payout.status', 'paid');
     }
+
+    public function test_different_creators_can_use_same_payout_idempotency_key(): void
+    {
+        $otherUser = User::factory()->create();
+        $otherCreator = Creator::create([
+            'user_id' => $otherUser->id,
+            'username' => 'other_payout',
+            'display_name' => 'Other Payout',
+        ]);
+        app(WalletService::class)->recordAdjustment(
+            $otherCreator,
+            LedgerDirection::Credit,
+            '100000.00',
+            'seed:other-payout',
+            'Saldo awal kreator kedua',
+        );
+
+        $payload = [
+            'bank_code' => 'bca',
+            'account_number' => '1234567890',
+            'account_holder' => 'Pemilik Sama',
+            'amount' => 50000,
+        ];
+
+        Sanctum::actingAs($this->creatorUser, ['creator:payout']);
+        $first = $this->withHeaders(['Idempotency-Key' => 'shared-key-0001'])
+            ->postJson('/api/creator/payouts', $payload)
+            ->assertCreated();
+
+        Sanctum::actingAs($otherUser, ['creator:payout']);
+        $second = $this->withHeaders(['Idempotency-Key' => 'shared-key-0001'])
+            ->postJson('/api/creator/payouts', $payload)
+            ->assertCreated();
+
+        $this->assertNotSame($first->json('payout.id'), $second->json('payout.id'));
+        $this->assertDatabaseCount('payout_requests', 2);
+    }
 }

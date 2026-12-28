@@ -16,6 +16,7 @@ use App\Models\WalletAdjustment;
 use App\Services\Payment\PaymentGateway;
 use App\Services\Wallet\WalletService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -354,5 +355,33 @@ class WalletLedgerTest extends TestCase
         $result = $method->invoke($wallet, fn () => 'ok');
         $this->assertTrue($invokedInTx);
         $this->assertSame('ok', $result);
+    }
+
+    public function test_database_triggers_block_query_builder_updates_and_deletes_on_ledger_and_adjustments(): void
+    {
+        $wallet = app(WalletService::class);
+        $ledger = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Credit,
+            '30000.00',
+            'trigger:test:001',
+            'Uji trigger append-only',
+        );
+
+        foreach ([['wallet_ledgers', $ledger->id, ['amount' => 1]], ['wallet_adjustments', $ledger->reference_id, ['amount' => 1]]] as [$table, $id, $update]) {
+            try {
+                DB::table($table)->where('id', $id)->update($update);
+                $this->fail("Expected QueryException when updating {$table} via Query Builder.");
+            } catch (QueryException $e) {
+                $this->assertStringContainsString('append-only', $e->getMessage());
+            }
+
+            try {
+                DB::table($table)->where('id', $id)->delete();
+                $this->fail("Expected QueryException when deleting {$table} via Query Builder.");
+            } catch (QueryException $e) {
+                $this->assertStringContainsString('append-only', $e->getMessage());
+            }
+        }
     }
 }

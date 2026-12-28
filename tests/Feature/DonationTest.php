@@ -8,6 +8,7 @@ use App\Models\BlockedWord;
 use App\Models\Creator;
 use App\Models\User;
 use App\Services\Payment\PaymentGateway;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -150,5 +151,40 @@ class DonationTest extends TestCase
         $this->get('/u/demo')
             ->assertOk()
             ->assertSee('Dukung Kreator Demo');
+    }
+
+    public function test_global_blocked_words_reject_duplicates_and_filter_accurately(): void
+    {
+        BlockedWord::create(['creator_id' => null, 'word' => 'ass']);
+        BlockedWord::create(['creator_id' => $this->creator->id, 'word' => 'ass']); // Allowed: different scope_key
+        BlockedWord::create(['creator_id' => null, 'word' => 'kasar']);
+
+        // Duplicate global word (even with uppercase + zero-width char) MUST fail
+        try {
+            BlockedWord::create(['creator_id' => null, 'word' => "K\u{200B}ASAR"]);
+            $this->fail('Expected UniqueConstraintViolationException for duplicate global blocked word.');
+        } catch (UniqueConstraintViolationException) {
+            $this->assertTrue(true);
+        }
+
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('charge')->once()->andReturn([
+            'transaction_id' => 'tx-bw-001',
+            'qr_url' => 'https://api.sandbox.midtrans.com/v2/qris/tx-bw-001/qr-code',
+            'payment_type' => 'qris',
+        ]);
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $res = $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Rina',
+            'amount' => 10000,
+            'message' => "class pass tidak kena, tapi k\u{200B}a\u{200B}s\u{200B}a\u{200B}r dan ass disensor",
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('donations', [
+            'order_id' => $res->json('order_id'),
+            'message' => 'class pass tidak kena, tapi *** dan *** disensor',
+        ]);
     }
 }
