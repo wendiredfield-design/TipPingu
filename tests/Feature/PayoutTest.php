@@ -171,4 +171,36 @@ class PayoutTest extends TestCase
             'reason' => 'Second reject',
         ])->assertConflict();
     }
+
+    public function test_admin_cannot_approve_pay_or_reject_own_payout(): void
+    {
+        // Make creatorUser also an admin with admin:payout ability
+        $this->creatorUser->forceFill(['is_admin' => true])->save();
+        Sanctum::actingAs($this->creatorUser, ['creator:payout', 'admin:payout']);
+
+        $payoutId = $this->postJson('/api/creator/payouts', [
+            'bank_code' => 'bca',
+            'account_number' => '1234567890',
+            'account_holder' => 'Self Admin',
+            'amount' => 50000,
+        ])->assertCreated()->json('payout.id');
+
+        // Self approve / reject / pay MUST be forbidden (403)
+        $this->postJson("/api/admin/payouts/{$payoutId}/approve")->assertForbidden();
+        $this->postJson("/api/admin/payouts/{$payoutId}/reject", [
+            'reason' => 'Self reject attempt',
+        ])->assertForbidden();
+        $this->postJson("/api/admin/payouts/{$payoutId}/pay", [
+            'transfer_reference' => 'SELF-TRX-123',
+        ])->assertForbidden();
+
+        // A DIFFERENT admin CAN still approve and mark paid
+        Sanctum::actingAs($this->admin, ['admin:payout']);
+        $this->postJson("/api/admin/payouts/{$payoutId}/approve")
+            ->assertOk()
+            ->assertJsonPath('payout.status', 'approved');
+        $this->postJson("/api/admin/payouts/{$payoutId}/pay", [
+            'transfer_reference' => 'OTHER-ADMIN-TRX-456',
+        ])->assertOk()->assertJsonPath('payout.status', 'paid');
+    }
 }

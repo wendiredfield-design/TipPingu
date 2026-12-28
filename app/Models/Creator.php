@@ -8,6 +8,7 @@ use App\Enums\FeeBearer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Creator extends Model
 {
@@ -18,7 +19,7 @@ class Creator extends Model
     protected static function booted(): void
     {
         static::creating(function (Creator $creator): void {
-            $creator->overlay_token ??= (string) \Illuminate\Support\Str::uuid();
+            $creator->overlay_token ??= (string) Str::uuid();
         });
     }
 
@@ -45,6 +46,11 @@ class Creator extends Model
     public function walletLedgers(): HasMany
     {
         return $this->hasMany(WalletLedger::class);
+    }
+
+    public function walletAdjustments(): HasMany
+    {
+        return $this->hasMany(WalletAdjustment::class);
     }
 
     public function overlayQueues(): HasMany

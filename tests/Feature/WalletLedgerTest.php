@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\LedgerDirection;
 use App\Events\CreatorDonationUpdated;
 use App\Events\DonationAlertDispatched;
 use App\Jobs\ProcessPaidDonation;
 use App\Models\Creator;
 use App\Models\Donation;
+use App\Models\PayoutRequest;
 use App\Models\User;
-use App\Models\WalletLedger;
+use App\Models\WalletAdjustment;
 use App\Services\Payment\PaymentGateway;
 use App\Services\Wallet\WalletService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Mockery;
 use Tests\TestCase;
@@ -179,5 +182,177 @@ class WalletLedgerTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $wallet->creditDonation($this->donation, '-500.00');
+    }
+
+    public function test_multiple_wallet_adjustments_use_unique_reference_ids_and_prevent_negative_balance(): void
+    {
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_admin' => true])->save();
+        $wallet = app(WalletService::class);
+
+        $adj1 = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Credit,
+            '50000.00',
+            'adj:credit:001',
+            'Bonus event pertama',
+            $admin,
+        );
+        $adj2 = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Credit,
+            '25000.00',
+            'adj:credit:002',
+            'Bonus event kedua',
+            $admin,
+        );
+        $adj3 = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Debit,
+            '15000.00',
+            'adj:debit:001',
+            'Koreksi selisih pertama',
+            $admin,
+        );
+        $adj4 = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Debit,
+            '10000.00',
+            'adj:debit:002',
+            'Koreksi selisih kedua',
+            $admin,
+        );
+
+        // Idempotent replay returns exact same ledger row
+        $dup = $wallet->recordAdjustment(
+            $this->creator,
+            LedgerDirection::Credit,
+            '50000.00',
+            'adj:credit:001',
+            'Bonus event pertama',
+            $admin,
+        );
+
+        $this->assertSame($adj1->id, $dup->id);
+        $this->assertNotSame($adj1->reference_id, $adj2->reference_id);
+        $this->assertNotSame($adj3->reference_id, $adj4->reference_id);
+        $this->assertDatabaseCount('wallet_adjustments', 4);
+        $this->assertDatabaseCount('wallet_ledgers', 4);
+        $this->assertSame('50000.00', $wallet->getBalance($this->creator));
+        $this->assertTrue($wallet->verifyConsistency($this->creator)['consistent']);
+
+        // Mismatched payload with same reference_key rejected
+        try {
+            $wallet->recordAdjustment(
+                $this->creator,
+                LedgerDirection::Credit,
+                '99999.00',
+                'adj:credit:001',
+                'Payload beda',
+                $admin,
+            );
+            $this->fail('Expected DomainException on mismatched reference_key.');
+        } catch (\DomainException) {
+            $this->assertTrue(true);
+        }
+
+        // Debit exceeding balance rejected
+        try {
+            $wallet->recordAdjustment(
+                $this->creator,
+                LedgerDirection::Debit,
+                '60000.00',
+                'adj:debit:over',
+                'Melebihi saldo',
+                $admin,
+            );
+            $this->fail('Expected DomainException on negative balance.');
+        } catch (\DomainException) {
+            $this->assertTrue(true);
+        }
+
+        // WalletAdjustment model is append-only
+        $record = WalletAdjustment::firstOrFail();
+        $this->assertSame($admin->id, $record->created_by);
+        try {
+            $record->update(['amount' => 1]);
+            $this->fail('Expected LogicException when updating WalletAdjustment.');
+        } catch (\LogicException) {
+            $this->assertTrue(true);
+        }
+        try {
+            $record->delete();
+            $this->fail('Expected LogicException when deleting WalletAdjustment.');
+        } catch (\LogicException) {
+            $this->assertTrue(true);
+        }
+    }
+
+    public function test_wallet_service_methods_work_safely_outside_and_inside_transactions(): void
+    {
+        $baseLevel = DB::transactionLevel();
+        $wallet = app(WalletService::class);
+
+        // Called directly without opening an extra transaction around WalletService
+        $wallet->creditDonation($this->donation, '100000.00');
+        $this->assertSame('100000.00', $wallet->getBalance($this->creator));
+
+        $payout = PayoutRequest::create([
+            'creator_id' => $this->creator->id,
+            'amount' => 40000,
+            'admin_fee' => 2500,
+            'bank_code' => 'bca',
+            'account_number' => '1234567890',
+            'account_holder' => 'Tester',
+            'status' => 'requested',
+        ]);
+
+        $wallet->debitPayout($payout, '42500.00');
+        $this->assertSame('57500.00', $wallet->getBalance($this->creator));
+
+        $wallet->refundPayout($payout, '42500.00', 'Testing direct refund');
+        $this->assertSame('100000.00', $wallet->getBalance($this->creator));
+
+        $wallet->reverseDonation($this->donation, '25000.00', 'reversal direct check', 'reversal');
+        $this->assertSame('75000.00', $wallet->getBalance($this->creator));
+
+        // Called INSIDE an explicit transaction — must not create extra nested level
+        $secondDonation = Donation::create([
+            'creator_id' => $this->creator->id,
+            'order_id' => '01J00000000000000000000201',
+            'donor_name' => 'Nested Check',
+            'requested_amount' => 20000,
+            'gross_amount' => 20000,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        $levelInside = null;
+        DB::transaction(function () use ($wallet, $secondDonation, &$levelInside): void {
+            $levelInside = DB::transactionLevel();
+            $wallet->creditDonation($secondDonation, '19860.00');
+            $this->assertSame($levelInside, DB::transactionLevel());
+        });
+        $this->assertSame($baseLevel + 1, $levelInside);
+        $this->assertSame('94860.00', $wallet->getBalance($this->creator));
+        $this->assertTrue($wallet->verifyConsistency($this->creator)['consistent']);
+    }
+
+    public function test_wallet_service_opens_transaction_when_level_is_zero(): void
+    {
+        $wallet = app(WalletService::class);
+        $method = new \ReflectionMethod($wallet, 'inTransaction');
+
+        $invokedInTx = false;
+        DB::shouldReceive('transactionLevel')->once()->andReturn(0);
+        DB::shouldReceive('transaction')->once()->andReturnUsing(function (callable $cb, int $attempts) use (&$invokedInTx) {
+            $invokedInTx = true;
+            $this->assertSame(3, $attempts);
+
+            return $cb();
+        });
+
+        $result = $method->invoke($wallet, fn () => 'ok');
+        $this->assertTrue($invokedInTx);
+        $this->assertSame('ok', $result);
     }
 }
