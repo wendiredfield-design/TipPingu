@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use App\Models\User;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -13,11 +15,31 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        if (app()->isProduction()) {
+            $this->command?->warn('Skipping demo creator seeding in production environment.');
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+            return;
+        }
+
+        $user = User::firstOrNew(['email' => 'demo@example.test']);
+
+        if (! $user->exists) {
+            $password = env('DEMO_CREATOR_PASSWORD') ?: Str::password(16);
+            $user->fill([
+                'name' => 'Kreator Demo',
+                'password' => $password,
+            ])->save();
+
+            if (! env('DEMO_CREATOR_PASSWORD')) {
+                $this->command?->info('Demo creator account created (email: demo@example.test, random password generated; set DEMO_CREATOR_PASSWORD in .env to specify one).');
+            }
+        }
+
+        $creator = $user->creator()->firstOrCreate([], [
+            'username' => 'demo',
+            'display_name' => 'Kreator Demo',
         ]);
+
+        $this->command?->info("Overlay URL: /overlay/{$creator->overlay_token}");
     }
 }
