@@ -148,16 +148,19 @@ class CreatorController
             ->paginate(30);
 
         $consistency = $wallet->verifyConsistency($creator);
+        $liabilityConsistency = $wallet->verifyLiabilityConsistency($creator);
         $pendingPayouts = (string) ($creator->payoutRequests()
             ->whereIn('status', ['requested', 'approved'])
             ->sum('amount') ?? '0');
 
         return response()->json([
             'balance' => $consistency['ledger_balance'],
+            'liability_balance' => $liabilityConsistency['ledger_liability'],
             'pending_payout_total' => bcadd($pendingPayouts, '0', 2),
             'consistency' => $consistency,
+            'liability_consistency' => $liabilityConsistency,
             'ledgers' => $ledgers,
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     public function payouts(Request $request): JsonResponse

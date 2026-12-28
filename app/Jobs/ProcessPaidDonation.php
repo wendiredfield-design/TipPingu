@@ -5,11 +5,9 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\DonationStatus;
-use App\Enums\LedgerDirection;
 use App\Events\CreatorDonationUpdated;
 use App\Events\DonationAlertDispatched;
 use App\Models\Donation;
-use App\Models\DonationRefund;
 use App\Services\Payment\PaymentGateway;
 use App\Services\Wallet\WalletService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -127,6 +125,15 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
                     'fraud_status' => $fraudStatus,
                     'midtrans_transaction_id' => $donation->midtrans_transaction_id ?? $remoteTxId,
                 ])->save();
+
+                Log::info($newStatus === DonationStatus::Expired ? 'donation.expired' : 'donation.failed', [
+                    'creator_id' => $donation->creator_id,
+                    'donation_id' => $donation->id,
+                    'order_id' => $this->orderId,
+                    'remote_status' => $state,
+                    'fraud_status' => $fraudStatus,
+                ]);
+
                 CreatorDonationUpdated::dispatch($donation);
 
                 return;
@@ -235,37 +242,10 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
         $newCumulative = bcadd($alreadyReversed, $delta, 2);
         $externalKey = "donation:{$donation->id}:{$state}:cum:{$newCumulative}";
 
-        if (DonationRefund::where('external_key', $externalKey)->exists()) {
+        $refund = $wallet->reverseDonationWithLiability($donation, $delta, $newCumulative, $state, $externalKey);
+        if ($refund === null) {
             return;
         }
-
-        // First reversal uses donation:debit (compatible with unique(reference_type, reference_id, direction)).
-        // Subsequent partial/mixed reversals use WalletAdjustment with their own unique reference_id so the
-        // wallet_ledgers unique index and DB append-only triggers remain completely untouched.
-        $ledger = null;
-        if (bccomp($alreadyReversed, '0', 2) === 0) {
-            $ledger = $wallet->reverseDonation($donation, $delta, $state, $state);
-        }
-
-        if ($ledger === null) {
-            $ledger = $wallet->recordAdjustment(
-                $donation->creator,
-                LedgerDirection::Debit,
-                $delta,
-                $externalKey,
-                "Reversal {$donation->order_id}: {$state} (kumulatif {$newCumulative})",
-            );
-        }
-
-        DonationRefund::create([
-            'donation_id' => $donation->id,
-            'creator_id' => $donation->creator_id,
-            'event_type' => $state,
-            'external_key' => $externalKey,
-            'amount' => $delta,
-            'cumulative_amount' => $newCumulative,
-            'wallet_ledger_id' => $ledger->id,
-        ]);
 
         $fullyRefunded = bccomp($newCumulative, $net, 2) >= 0;
         $donation->forceFill([
@@ -276,6 +256,8 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
         CreatorDonationUpdated::dispatch($donation);
         Log::warning('donation.reversed', [
+            'creator_id' => $donation->creator_id,
+            'donation_id' => $donation->id,
             'order_id' => $this->orderId,
             'state' => $state,
             'delta' => $delta,

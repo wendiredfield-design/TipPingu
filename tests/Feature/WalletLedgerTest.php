@@ -298,7 +298,7 @@ class WalletLedgerTest extends TestCase
         $wallet->creditDonation($this->donation, '100000.00');
         $this->assertSame('100000.00', $wallet->getBalance($this->creator));
 
-        $payout = PayoutRequest::create([
+        $payout = PayoutRequest::forceCreate([
             'creator_id' => $this->creator->id,
             'amount' => 40000,
             'admin_fee' => 2500,

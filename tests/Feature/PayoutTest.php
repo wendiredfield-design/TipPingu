@@ -254,11 +254,13 @@ class PayoutTest extends TestCase
             'account_number' => '1234567890',
             'account_holder' => 'Safe Name',
             'reviewed_by' => $this->admin->id,
+            'status' => 'paid',
             'transfer_reference' => 'SPOOFED',
             'rejection_reason' => 'SPOOFED',
             'processed_at' => now(),
         ]);
 
+        $this->assertNull($payout->status);
         $this->assertNull($payout->reviewed_by);
         $this->assertNull($payout->transfer_reference);
         $this->assertNull($payout->rejection_reason);

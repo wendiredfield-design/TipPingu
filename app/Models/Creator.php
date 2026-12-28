@@ -48,6 +48,11 @@ class Creator extends Model
         return $this->hasMany(WalletLedger::class);
     }
 
+    public function liabilityLedgers(): HasMany
+    {
+        return $this->hasMany(LiabilityLedger::class);
+    }
+
     public function walletAdjustments(): HasMany
     {
         return $this->hasMany(WalletAdjustment::class);

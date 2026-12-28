@@ -18,7 +18,6 @@ class PayoutRequest extends Model
         'bank_code',
         'account_number',
         'account_holder',
-        'status',
     ];
 
     protected function casts(): array

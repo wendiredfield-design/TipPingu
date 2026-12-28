@@ -12,6 +12,7 @@ use App\Services\Wallet\WalletService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class PayoutService
 {
@@ -59,17 +60,26 @@ class PayoutService
                         throw new \DomainException('Saldo tidak mencukupi (termasuk biaya admin Rp'.number_format((float) $adminFee, 0, ',', '.').').');
                     }
 
-                    $payout = $creator->payoutRequests()->create([
+                    $payout = $creator->payoutRequests()->make([
                         'idempotency_key' => $idempotencyKey,
                         'amount' => $amount,
                         'admin_fee' => $adminFee,
                         'bank_code' => $bankCode,
                         'account_number' => $accountNumber,
                         'account_holder' => trim(strip_tags((string) $data['account_holder'])),
-                        'status' => PayoutStatus::Requested->value,
                     ]);
+                    $payout->forceFill(['status' => PayoutStatus::Requested->value])->save();
 
                     $this->wallet->debitPayout($payout, $totalDebit);
+
+                    Log::info('payout.requested', [
+                        'payout_id' => $payout->id,
+                        'creator_id' => $creator->id,
+                        'amount' => $amount,
+                        'admin_fee' => $adminFee,
+                        'bank_code' => $bankCode,
+                        'account_last4' => substr($accountNumber, -4),
+                    ]);
 
                     return $payout;
                 }, 3);

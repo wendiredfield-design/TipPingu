@@ -45,11 +45,17 @@ Artisan::command('donations:reconcile', function (WalletService $wallet): void {
                 $inconsistent++;
                 $this->error("LEDGER MISMATCH creator #{$creator->id} ({$creator->username}): computed={$check['computed_balance']} ledger={$check['ledger_balance']}");
             }
+
+            $liab = $wallet->verifyLiabilityConsistency($creator);
+            if (! $liab['consistent']) {
+                $inconsistent++;
+                $this->error("LIABILITY MISMATCH creator #{$creator->id} ({$creator->username}): computed={$liab['computed_liability']} ledger={$liab['ledger_liability']}");
+            }
         }
     });
 
     if ($inconsistent === 0) {
-        $this->info('All creator ledgers are consistent.');
+        $this->info('All creator wallet and liability ledgers are consistent.');
     }
 })->purpose('Reconcile recent donations with Midtrans and verify wallet ledger integrity');
 
