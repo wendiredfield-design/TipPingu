@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\DonationStatus;
+use App\Enums\LedgerDirection;
 use App\Events\CreatorDonationUpdated;
 use App\Events\DonationAlertDispatched;
 use App\Models\Donation;
+use App\Models\DonationRefund;
 use App\Services\Payment\PaymentGateway;
 use App\Services\Wallet\WalletService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -52,6 +54,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
         DB::transaction(function () use (
             $wallet,
+            $remote,
             $state,
             $fraudStatus,
             $remoteOrderId,
@@ -108,7 +111,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
             // Refund / Chargeback handling on already-paid donations
             if (in_array($state, ['refund', 'partial_refund', 'chargeback', 'partial_chargeback'], true)) {
-                $this->handleReversal($donation, $wallet, $state);
+                $this->handleReversal($donation, $wallet, $state, $remote);
 
                 return;
             }
@@ -142,7 +145,11 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            $fee = bcadd(bcmul((string) $donation->gross_amount, (string) config('donation.mdr_rate', '0.007'), 6), '0.005', 2);
+            // M-8: Use MDR rate snapshot captured when donation was created (fallback to config for legacy rows)
+            $mdrRate = $donation->mdr_rate !== null
+                ? (string) $donation->mdr_rate
+                : (string) config('donation.mdr_rate', '0.007');
+            $fee = bcadd(bcmul((string) $donation->gross_amount, $mdrRate, 6), '0.005', 2);
             $net = bcsub((string) $donation->gross_amount, $fee, 2);
 
             if (bccomp($net, '0', 2) <= 0) {
@@ -174,27 +181,131 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
         }, 3);
     }
 
-    private function handleReversal(Donation $donation, WalletService $wallet, string $state): void
+    private function handleReversal(Donation $donation, WalletService $wallet, string $state, array $remote): void
     {
-        if ($donation->status !== DonationStatus::Paid) {
+        if (! in_array($donation->status, [DonationStatus::Paid, DonationStatus::Refunded], true)) {
             return;
         }
 
         $net = bcadd((string) $donation->net_amount, '0', 2);
-        if (bccomp($net, '0', 2) <= 0) {
+        $gross = bcadd((string) $donation->gross_amount, '0', 2);
+        if (bccomp($net, '0', 2) <= 0 || bccomp($gross, '0', 2) <= 0) {
             return;
         }
 
-        $wallet->reverseDonation($donation, $net, $state, $state);
+        $alreadyReversed = bcadd((string) ($donation->refund_amount ?? '0'), '0', 2);
+        $remaining = bcsub($net, $alreadyReversed, 2);
+        if (bccomp($remaining, '0', 2) <= 0) {
+            return;
+        }
 
+        $isPartial = in_array($state, ['partial_refund', 'partial_chargeback'], true);
+        if ($isPartial) {
+            $remoteRefundGross = $this->extractCumulativeRefundGross($remote);
+            if ($remoteRefundGross === null || bccomp($remoteRefundGross, '0', 2) <= 0) {
+                Log::warning('donation.partial_refund_missing_amount', ['order_id' => $this->orderId, 'state' => $state]);
+
+                return;
+            }
+
+            // Convert cumulative gross refund into creator net reversal proportionally
+            if (bccomp($remoteRefundGross, $gross, 2) >= 0) {
+                $targetCumulative = $net;
+            } else {
+                $exact = bcdiv(bcmul($remoteRefundGross, $net, 6), $gross, 6);
+                $targetCumulative = bcadd($exact, '0.005', 2);
+                if (bccomp($targetCumulative, $net, 2) > 0) {
+                    $targetCumulative = $net;
+                }
+            }
+        } else {
+            $targetCumulative = $net;
+        }
+
+        $delta = bcsub($targetCumulative, $alreadyReversed, 2);
+        if (bccomp($delta, '0', 2) <= 0) {
+            // Duplicate or stale webhook — cumulative amount already reversed
+            return;
+        }
+
+        if (bccomp($delta, $remaining, 2) > 0) {
+            $delta = $remaining;
+        }
+
+        $newCumulative = bcadd($alreadyReversed, $delta, 2);
+        $externalKey = "donation:{$donation->id}:{$state}:cum:{$newCumulative}";
+
+        if (DonationRefund::where('external_key', $externalKey)->exists()) {
+            return;
+        }
+
+        // First reversal uses donation:debit (compatible with unique(reference_type, reference_id, direction)).
+        // Subsequent partial/mixed reversals use WalletAdjustment with their own unique reference_id so the
+        // wallet_ledgers unique index and DB append-only triggers remain completely untouched.
+        $ledger = null;
+        if (bccomp($alreadyReversed, '0', 2) === 0) {
+            $ledger = $wallet->reverseDonation($donation, $delta, $state, $state);
+        }
+
+        if ($ledger === null) {
+            $ledger = $wallet->recordAdjustment(
+                $donation->creator,
+                LedgerDirection::Debit,
+                $delta,
+                $externalKey,
+                "Reversal {$donation->order_id}: {$state} (kumulatif {$newCumulative})",
+            );
+        }
+
+        DonationRefund::create([
+            'donation_id' => $donation->id,
+            'creator_id' => $donation->creator_id,
+            'event_type' => $state,
+            'external_key' => $externalKey,
+            'amount' => $delta,
+            'cumulative_amount' => $newCumulative,
+            'wallet_ledger_id' => $ledger->id,
+        ]);
+
+        $fullyRefunded = bccomp($newCumulative, $net, 2) >= 0;
         $donation->update([
-            'status' => DonationStatus::Refunded->value,
-            'refund_amount' => $net,
-            'refunded_at' => now(),
+            'status' => $fullyRefunded ? DonationStatus::Refunded->value : DonationStatus::Paid->value,
+            'refund_amount' => $newCumulative,
+            'refunded_at' => $fullyRefunded ? now() : $donation->refunded_at,
         ]);
 
         CreatorDonationUpdated::dispatch($donation);
-        Log::warning('donation.reversed', ['order_id' => $this->orderId, 'state' => $state]);
+        Log::warning('donation.reversed', [
+            'order_id' => $this->orderId,
+            'state' => $state,
+            'delta' => $delta,
+            'cumulative' => $newCumulative,
+            'fully_refunded' => $fullyRefunded,
+        ]);
+    }
+
+    private function extractCumulativeRefundGross(array $remote): ?string
+    {
+        if (isset($remote['refund_amount']) && is_numeric((string) $remote['refund_amount'])) {
+            $val = (string) $remote['refund_amount'];
+            if (preg_match('/^\d+(\.\d{1,2})?$/', $val)) {
+                return bcadd($val, '0', 2);
+            }
+        }
+
+        if (isset($remote['refunds']) && is_array($remote['refunds'])) {
+            $sum = '0.00';
+            foreach ($remote['refunds'] as $item) {
+                $amt = is_array($item) ? (string) ($item['refund_amount'] ?? '') : '';
+                if ($amt !== '' && preg_match('/^\d+(\.\d{1,2})?$/', $amt)) {
+                    $sum = bcadd($sum, $amt, 2);
+                }
+            }
+
+            return bccomp($sum, '0', 2) > 0 ? $sum : null;
+        }
+
+        return null;
     }
 
     public function failed(\Throwable $exception): void

@@ -384,4 +384,111 @@ class WalletLedgerTest extends TestCase
             }
         }
     }
+
+    public function test_settlement_uses_mdr_rate_snapshot_not_latest_config(): void
+    {
+        Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);
+
+        $this->donation->update(['mdr_rate' => '0.007000']);
+        // Change runtime MDR config BEFORE settlement
+        config(['donation.mdr_rate' => '0.025']);
+
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('status')->once()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+        ]);
+
+        $wallet = app(WalletService::class);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($gateway, $wallet);
+
+        // Must use 0.7% snapshot (fee 700, net 99300), NOT 2.5% (fee 2500, net 97500)
+        $this->donation->refresh();
+        $this->assertSame('700.00', (string) $this->donation->fee_amount);
+        $this->assertSame('99300.00', (string) $this->donation->net_amount);
+        $this->assertSame('99300.00', $wallet->getBalance($this->creator));
+    }
+
+    public function test_cumulative_partial_refund_partial_chargeback_and_duplicate_webhooks(): void
+    {
+        Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);
+        $wallet = app(WalletService::class);
+
+        $this->donation->update(['mdr_rate' => '0.007000']);
+
+        $settle = Mockery::mock(PaymentGateway::class);
+        $settle->shouldReceive('status')->once()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+        ]);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($settle, $wallet);
+        $this->assertSame('99300.00', $wallet->getBalance($this->creator));
+
+        // 1) Partial refund cumulative gross 20,000 => net delta 19,860.00
+        $pr1 = Mockery::mock(PaymentGateway::class);
+        $pr1->shouldReceive('status')->twice()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'partial_refund',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+            'refund_amount' => '20000.00',
+        ]);
+        // Run twice to confirm duplicate webhook does NOT double-reverse
+        (new ProcessPaidDonation($this->donation->order_id))->handle($pr1, $wallet);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($pr1, $wallet);
+
+        $this->assertSame('paid', $this->donation->fresh()->status->value);
+        $this->assertSame('19860.00', (string) $this->donation->fresh()->refund_amount);
+        $this->assertSame('79440.00', $wallet->getBalance($this->creator));
+        $this->assertDatabaseCount('donation_refunds', 1);
+
+        // 2) Partial chargeback cumulative gross 50,000 => net delta 29,790.00 (cumulative 49,650.00)
+        $pc = Mockery::mock(PaymentGateway::class);
+        $pc->shouldReceive('status')->once()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'partial_chargeback',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+            'refund_amount' => '50000.00',
+        ]);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($pc, $wallet);
+
+        $this->assertSame('paid', $this->donation->fresh()->status->value);
+        $this->assertSame('49650.00', (string) $this->donation->fresh()->refund_amount);
+        $this->assertSame('49650.00', $wallet->getBalance($this->creator));
+        $this->assertDatabaseCount('donation_refunds', 2);
+
+        // 3) Full refund => remaining net delta 49,650.00 (cumulative 99,300.00, status refunded)
+        $full = Mockery::mock(PaymentGateway::class);
+        $full->shouldReceive('status')->twice()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'refund',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+        ]);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($full, $wallet);
+        (new ProcessPaidDonation($this->donation->order_id))->handle($full, $wallet);
+
+        $this->assertSame('refunded', $this->donation->fresh()->status->value);
+        $this->assertSame('99300.00', (string) $this->donation->fresh()->refund_amount);
+        $this->assertSame('0.00', $wallet->getBalance($this->creator));
+        $this->assertDatabaseCount('donation_refunds', 3);
+        $this->assertTrue($wallet->verifyConsistency($this->creator)['consistent']);
+    }
 }

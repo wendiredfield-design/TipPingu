@@ -8,6 +8,7 @@ use App\Enums\DonationStatus;
 use App\Enums\FeeBearer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Donation extends Model
@@ -26,6 +27,7 @@ class Donation extends Model
         'net_amount',
         'refund_amount',
         'fee_bearer',
+        'mdr_rate',
         'message',
         'status',
         'fraud_status',
@@ -44,6 +46,7 @@ class Donation extends Model
             'net_amount' => 'decimal:2',
             'refund_amount' => 'decimal:2',
             'fee_bearer' => FeeBearer::class,
+            'mdr_rate' => 'decimal:6',
             'status' => DonationStatus::class,
             'expires_at' => 'datetime',
             'paid_at' => 'datetime',
@@ -59,5 +62,10 @@ class Donation extends Model
     public function overlayQueue(): HasOne
     {
         return $this->hasOne(OverlayQueue::class);
+    }
+
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(DonationRefund::class);
     }
 }

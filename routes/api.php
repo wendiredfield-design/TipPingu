@@ -35,7 +35,7 @@ Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controlle
 });
 
 // Broadcasting auth for API Bearer token clients (dashboard private channels)
-Broadcast::routes(['middleware' => ['auth:sanctum']]);
+Broadcast::routes(['middleware' => ['auth:sanctum', 'throttle:30,1,broadcast_auth']]);
 
 // Authenticated creator endpoints
 Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function (): void {

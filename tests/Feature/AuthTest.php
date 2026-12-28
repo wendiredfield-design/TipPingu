@@ -116,4 +116,52 @@ class AuthTest extends TestCase
             'password' => 'WrongPass1',
         ])->assertTooManyRequests();
     }
+
+    public function test_sanctum_global_expiration_applies_to_tokens_created_without_explicit_expiry(): void
+    {
+        $user = User::factory()->create();
+        Creator::create([
+            'user_id' => $user->id,
+            'username' => 'global_ttl',
+            'display_name' => 'Global TTL',
+        ]);
+
+        // Ensure config/sanctum.php expiration is 24 hours (1440 minutes)
+        $this->assertSame(1440, (int) config('sanctum.expiration'));
+
+        $token = $user->createToken('direct')->plainTextToken;
+        $this->travel(25)->hours();
+
+        $this->withToken($token)->getJson('/api/creator/me')->assertUnauthorized();
+    }
+
+    public function test_broadcasting_auth_route_has_throttle_middleware(): void
+    {
+        $route = collect(app('router')->getRoutes()->getRoutes())
+            ->first(fn ($r) => $r->uri() === 'api/broadcasting/auth');
+
+        $this->assertNotNull($route);
+        $this->assertContains('throttle:30,1,broadcast_auth', $route->gatherMiddleware());
+    }
+
+    public function test_register_username_uniqueness_is_case_insensitive(): void
+    {
+        $this->postJson('/api/register', [
+            'name' => 'Kreator Satu',
+            'username' => 'Demo_User',
+            'email' => 'satu@example.test',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+        ])->assertCreated()
+            ->assertJsonPath('creator.username', 'demo_user');
+
+        $this->postJson('/api/register', [
+            'name' => 'Kreator Dua',
+            'username' => 'DEMO_USER',
+            'email' => 'dua@example.test',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['username']);
+    }
 }

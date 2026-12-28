@@ -72,6 +72,7 @@ class CreateDonation
                 'fee_amount' => $estimatedFee,
                 'net_amount' => $estimatedNet,
                 'fee_bearer' => $creator->fee_bearer->value,
+                'mdr_rate' => bcadd($mdrRate, '0', 6),
                 'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
                 'status' => 'pending',
                 'expires_at' => now()->addMinutes($expiryMinutes),

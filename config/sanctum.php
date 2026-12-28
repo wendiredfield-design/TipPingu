@@ -50,7 +50,7 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => env('SANCTUM_EXPIRATION', ((int) env('SANCTUM_TOKEN_TTL_HOURS', 24)) * 60),
 
     /*
     |--------------------------------------------------------------------------

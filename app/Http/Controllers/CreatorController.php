@@ -22,9 +22,16 @@ class CreatorController
 {
     public function register(Request $request): JsonResponse
     {
+        // M-7: Normalize username and email BEFORE unique validation for consistent
+        // case-insensitive behavior across both MariaDB and SQLite.
+        $request->merge([
+            'username' => is_string($request->input('username')) ? strtolower(trim($request->input('username'))) : $request->input('username'),
+            'email' => is_string($request->input('email')) ? strtolower(trim($request->input('email'))) : $request->input('email'),
+        ]);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:60'],
-            'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-zA-Z0-9_]+$/', 'unique:creators,username'],
+            'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9_]+$/', 'unique:creators,username'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
         ]);
@@ -32,12 +39,12 @@ class CreatorController
         [$user, $creator] = DB::transaction(function () use ($data): array {
             $user = User::create([
                 'name' => trim($data['name']),
-                'email' => strtolower(trim($data['email'])),
+                'email' => $data['email'],
                 'password' => $data['password'],
             ]);
 
             $creator = $user->creator()->create([
-                'username' => strtolower($data['username']),
+                'username' => $data['username'],
                 'display_name' => trim($data['name']),
             ]);
 
