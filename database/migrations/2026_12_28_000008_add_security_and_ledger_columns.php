@@ -71,7 +71,11 @@ return new class extends Migration
             if (Schema::hasColumn('payout_requests', 'reviewed_by')) {
                 $table->dropConstrainedForeignId('reviewed_by');
             }
-            foreach (['idempotency_key', 'transfer_reference', 'rejection_reason', 'processed_at'] as $col) {
+            if (Schema::hasColumn('payout_requests', 'idempotency_key')) {
+                $table->dropUnique(['idempotency_key']);
+                $table->dropColumn('idempotency_key');
+            }
+            foreach (['transfer_reference', 'rejection_reason', 'processed_at'] as $col) {
                 if (Schema::hasColumn('payout_requests', $col)) {
                     $table->dropColumn($col);
                 }
@@ -80,12 +84,17 @@ return new class extends Migration
 
         Schema::table('wallet_ledgers', function (Blueprint $table): void {
             if (Schema::hasColumn('wallet_ledgers', 'reference_key')) {
+                $table->dropUnique(['reference_key']);
                 $table->dropColumn('reference_key');
             }
         });
 
         Schema::table('donations', function (Blueprint $table): void {
-            foreach (['idempotency_key', 'requested_amount', 'fee_bearer', 'currency', 'fraud_status', 'refund_amount', 'refunded_at'] as $col) {
+            if (Schema::hasColumn('donations', 'idempotency_key')) {
+                $table->dropUnique(['idempotency_key']);
+                $table->dropColumn('idempotency_key');
+            }
+            foreach (['requested_amount', 'fee_bearer', 'currency', 'fraud_status', 'refund_amount', 'refunded_at'] as $col) {
                 if (Schema::hasColumn('donations', $col)) {
                     $table->dropColumn($col);
                 }
