@@ -1,0 +1,51 @@
+@props([
+    'pageTitle' => 'Overview',
+])
+
+<header class="sticky top-0 z-30 border-b border-sk-border bg-sk-sidebar/85 backdrop-blur-md">
+    <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-3">
+            <button
+                id="sk-drawer-toggle"
+                type="button"
+                class="sk-btn sk-btn-secondary p-2 lg:hidden"
+                aria-label="Buka menu navigasi"
+                aria-controls="sk-mobile-drawer"
+                aria-expanded="false"
+                data-sk-drawer-open
+            >
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5" />
+                </svg>
+            </button>
+
+            <div class="flex min-w-0 items-center gap-2.5 lg:hidden">
+                <span class="sk-gradient-bg flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" aria-hidden="true">
+                    <svg class="h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
+                    </svg>
+                </span>
+                <span class="truncate text-sm font-bold tracking-[0.1em] text-white">SUPPORTKU</span>
+            </div>
+
+            <h1 class="hidden truncate text-lg font-semibold tracking-tight text-white lg:block">{{ $pageTitle }}</h1>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-3">
+            @isset($actions)
+                {{ $actions }}
+            @endisset
+
+            @auth
+                <div class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-3 py-1.5">
+                    <span class="flex h-7 w-7 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">
+                        {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                    </span>
+                    <span class="hidden max-w-[140px] truncate text-sm font-medium text-white sm:block">
+                        {{ auth()->user()->name }}
+                    </span>
+                </div>
+            @endauth
+        </div>
+    </div>
+</header>
