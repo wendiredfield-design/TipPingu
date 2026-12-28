@@ -8,6 +8,7 @@ use App\Jobs\ProcessPaidDonation;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\User;
+use App\Models\WebhookLog;
 use App\Services\Payment\MidtransService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -28,7 +29,7 @@ class MidtransWebhookTest extends TestCase
             'username' => 'demo',
             'display_name' => 'Demo',
         ]);
-        $this->donation = Donation::create([
+        $this->donation = Donation::forceCreate([
             'creator_id' => $creator->id,
             'order_id' => '01J00000000000000000000100',
             'midtrans_transaction_id' => 'tx-100',
@@ -105,6 +106,11 @@ class MidtransWebhookTest extends TestCase
             'signature_valid' => true,
             'http_status' => 200,
         ]);
+
+        // L-2: Raw signature_key must NOT be stored in webhook_logs
+        $log = WebhookLog::where('order_id', $this->donation->order_id)->firstOrFail();
+        $this->assertNotSame($sig, $log->payload['signature_key'] ?? null);
+        $this->assertStringStartsWith('[REDACTED:sha256:', (string) ($log->payload['signature_key'] ?? ''));
     }
 
     public function test_valid_signature_for_unknown_order_is_ignored_safely(): void
@@ -125,7 +131,7 @@ class MidtransWebhookTest extends TestCase
 
     public function test_midtrans_service_verify_guards(): void
     {
-        $service = new MidtransService();
+        $service = new MidtransService;
 
         config(['donation.server_key' => null]);
         $this->assertFalse($service->verify([
@@ -149,5 +155,44 @@ class MidtransWebhookTest extends TestCase
             'currency' => 'IDR',
             'signature_key' => strtoupper(hash('sha512', 'ORD120010000.00secret')),
         ]));
+    }
+
+    public function test_midtrans_environment_and_base_url_mismatch_is_rejected(): void
+    {
+        $service = new MidtransService;
+
+        // Exact allowed hosts
+        config(['donation.is_production' => false, 'donation.base_url' => 'https://api.sandbox.midtrans.com']);
+        $service->assertEnvironmentMatchesBaseUrl();
+
+        config(['donation.is_production' => true, 'donation.base_url' => 'https://api.midtrans.com']);
+        $service->assertEnvironmentMatchesBaseUrl();
+
+        $invalidCases = [
+            // Environment / host mismatch
+            [false, 'https://api.midtrans.com'],
+            [true, 'https://api.sandbox.midtrans.com'],
+            // Spoofed host containing "sandbox" substring (SSRF protection)
+            [false, 'https://api.sandbox.midtrans.com.evil.test'],
+            [false, 'https://evil-sandbox.example.com'],
+            [true, 'https://api.midtrans.com.evil.test'],
+            // Non-HTTPS, credentials, query, fragment, non-standard port
+            [false, 'http://api.sandbox.midtrans.com'],
+            [false, 'https://user:pass@api.sandbox.midtrans.com'],
+            [false, 'https://api.sandbox.midtrans.com:8443'],
+            [false, 'https://api.sandbox.midtrans.com?foo=bar'],
+            [false, 'https://api.sandbox.midtrans.com#frag'],
+            [false, 'not-a-url'],
+        ];
+
+        foreach ($invalidCases as [$isProd, $url]) {
+            config(['donation.is_production' => $isProd, 'donation.base_url' => $url]);
+            try {
+                $service->assertEnvironmentMatchesBaseUrl();
+                $this->fail("Expected RuntimeException for is_production={$isProd}, url={$url}");
+            } catch (\RuntimeException) {
+                $this->assertTrue(true);
+            }
+        }
     }
 }

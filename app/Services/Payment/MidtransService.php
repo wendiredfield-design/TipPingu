@@ -104,11 +104,60 @@ class MidtransService implements PaymentGateway
 
     private function client(): PendingRequest
     {
-        return Http::baseUrl((string) config('donation.base_url'))
+        $baseUrl = (string) config('donation.base_url');
+        $this->assertEnvironmentMatchesBaseUrl($baseUrl);
+
+        return Http::baseUrl($baseUrl)
             ->withBasicAuth((string) config('donation.server_key'), '')
             ->acceptJson()
             ->connectTimeout(5)
             ->timeout(10)
             ->retry(2, 200, throw: false);
+    }
+
+    public const SANDBOX_HOST = 'api.sandbox.midtrans.com';
+
+    public const PRODUCTION_HOST = 'api.midtrans.com';
+
+    public function assertEnvironmentMatchesBaseUrl(?string $baseUrl = null): void
+    {
+        $url = rtrim($baseUrl ?? (string) config('donation.base_url'), '/');
+        $parts = parse_url($url);
+
+        if (! is_array($parts)) {
+            throw new \RuntimeException('MIDTRANS_BASE_URL tidak valid.');
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $port = $parts['port'] ?? null;
+        $isProduction = (bool) config('donation.is_production', false);
+
+        if (
+            $scheme !== 'https'
+            || $host === ''
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+            || ($port !== null && $port !== 443)
+        ) {
+            throw new \RuntimeException('MIDTRANS_BASE_URL harus menggunakan HTTPS tanpa kredensial, query, fragment, atau port non-standar.');
+        }
+
+        $allowedHost = $isProduction ? self::PRODUCTION_HOST : self::SANDBOX_HOST;
+        $oppositeHost = $isProduction ? self::SANDBOX_HOST : self::PRODUCTION_HOST;
+
+        if ($host === $oppositeHost) {
+            throw new \RuntimeException(
+                $isProduction
+                    ? 'Mode production tidak boleh menggunakan URL Midtrans sandbox.'
+                    : 'Mode non-production tidak boleh menggunakan URL Midtrans production.'
+            );
+        }
+
+        if ($host !== $allowedHost) {
+            throw new \RuntimeException("MIDTRANS_BASE_URL tidak diizinkan. Host wajib: {$allowedHost}.");
+        }
     }
 }

@@ -40,7 +40,7 @@ class WalletLedgerTest extends TestCase
             'username' => 'ledger_creator',
             'display_name' => 'Ledger Creator',
         ]);
-        $this->donation = Donation::create([
+        $this->donation = Donation::forceCreate([
             'creator_id' => $this->creator->id,
             'order_id' => '01J00000000000000000000200',
             'midtrans_transaction_id' => 'tx-200',
@@ -318,7 +318,7 @@ class WalletLedgerTest extends TestCase
         $this->assertSame('75000.00', $wallet->getBalance($this->creator));
 
         // Called INSIDE an explicit transaction — must not create extra nested level
-        $secondDonation = Donation::create([
+        $secondDonation = Donation::forceCreate([
             'creator_id' => $this->creator->id,
             'order_id' => '01J00000000000000000000201',
             'donor_name' => 'Nested Check',
@@ -389,7 +389,7 @@ class WalletLedgerTest extends TestCase
     {
         Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);
 
-        $this->donation->update(['mdr_rate' => '0.007000']);
+        $this->donation->forceFill(['mdr_rate' => '0.007000'])->save();
         // Change runtime MDR config BEFORE settlement
         config(['donation.mdr_rate' => '0.025']);
 
@@ -419,7 +419,7 @@ class WalletLedgerTest extends TestCase
         Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);
         $wallet = app(WalletService::class);
 
-        $this->donation->update(['mdr_rate' => '0.007000']);
+        $this->donation->forceFill(['mdr_rate' => '0.007000'])->save();
 
         $settle = Mockery::mock(PaymentGateway::class);
         $settle->shouldReceive('status')->once()->andReturn([

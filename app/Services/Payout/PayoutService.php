@@ -106,11 +106,13 @@ class PayoutService
                 throw new \DomainException('Hanya payout berstatus requested yang dapat disetujui.');
             }
 
-            $locked->update([
+            $this->assertAdminNotCreator($locked, $admin);
+
+            $locked->forceFill([
                 'status' => PayoutStatus::Approved->value,
                 'reviewed_by' => $admin->id,
                 'processed_at' => now(),
-            ]);
+            ])->save();
 
             return $locked->fresh();
         }, 3);
@@ -130,12 +132,14 @@ class PayoutService
                 throw new \DomainException('Hanya payout berstatus approved yang dapat ditandai paid.');
             }
 
-            $locked->update([
+            $this->assertAdminNotCreator($locked, $admin);
+
+            $locked->forceFill([
                 'status' => PayoutStatus::Paid->value,
                 'reviewed_by' => $admin->id,
                 'transfer_reference' => $ref,
                 'processed_at' => now(),
-            ]);
+            ])->save();
 
             return $locked->fresh();
         }, 3);
@@ -152,18 +156,28 @@ class PayoutService
                 throw new \DomainException('Payout tidak dapat ditolak dari status saat ini.');
             }
 
+            $this->assertAdminNotCreator($locked, $admin);
+
             $totalDebit = bcadd((string) $locked->amount, (string) $locked->admin_fee, 2);
             $this->wallet->refundPayout($locked, $totalDebit, $cleanReason);
 
-            $locked->update([
+            $locked->forceFill([
                 'status' => PayoutStatus::Rejected->value,
                 'reviewed_by' => $admin->id,
                 'rejection_reason' => mb_substr($cleanReason, 0, 255),
                 'processed_at' => now(),
-            ]);
+            ])->save();
 
             return $locked->fresh();
         }, 3);
+    }
+
+    private function assertAdminNotCreator(PayoutRequest $payout, User $admin): void
+    {
+        $creator = $payout->creator ?? Creator::find($payout->creator_id);
+        if ($creator !== null && (int) $creator->user_id === (int) $admin->id) {
+            throw new \DomainException('Admin tidak dapat memproses payout miliknya sendiri.');
+        }
     }
 
     private function assertSameIdempotencyPayload(PayoutRequest $existing, string $amount, string $bankCode, string $accountNumber): PayoutRequest

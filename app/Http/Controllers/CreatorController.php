@@ -13,6 +13,7 @@ use App\Services\Payout\PayoutService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -103,7 +104,7 @@ class CreatorController
             'banks' => config('donation.banks', []),
             'min_payout' => (int) config('donation.min_payout', 50_000),
             'payout_admin_fee' => (string) config('donation.payout_admin_fee', '2500.00'),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     public function donations(Request $request, WalletService $wallet): JsonResponse
@@ -116,7 +117,10 @@ class CreatorController
 
         $page = $creator->donations()
             ->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
-            ->when($f['date'] ?? null, fn ($q, $d) => $q->whereDate('created_at', $d))
+            ->when($f['date'] ?? null, function ($q, $d): void {
+                $day = Carbon::parse($d, config('app.timezone'));
+                $q->whereBetween('created_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()]);
+            })
             ->latest('id')
             ->paginate(30);
 
@@ -132,7 +136,7 @@ class CreatorController
                 'paid_total_net' => bcadd($paidTotal, '0', 2),
                 'paid_count' => $paidCount,
             ],
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     public function wallet(Request $request, WalletService $wallet): JsonResponse
@@ -232,7 +236,7 @@ class CreatorController
 
         return response()->json([
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     private function issueToken(User $user): string

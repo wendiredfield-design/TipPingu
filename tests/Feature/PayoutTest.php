@@ -6,7 +6,9 @@ namespace Tests\Feature;
 
 use App\Enums\LedgerDirection;
 use App\Models\Creator;
+use App\Models\PayoutRequest;
 use App\Models\User;
+use App\Services\Payout\PayoutService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -239,5 +241,69 @@ class PayoutTest extends TestCase
 
         $this->assertNotSame($first->json('payout.id'), $second->json('payout.id'));
         $this->assertDatabaseCount('payout_requests', 2);
+    }
+
+    public function test_payout_sensitive_admin_fields_are_guarded_from_mass_assignment(): void
+    {
+        $payout = new PayoutRequest;
+        $payout->fill([
+            'creator_id' => $this->creator->id,
+            'amount' => 50000,
+            'admin_fee' => 2500,
+            'bank_code' => 'bca',
+            'account_number' => '1234567890',
+            'account_holder' => 'Safe Name',
+            'reviewed_by' => $this->admin->id,
+            'transfer_reference' => 'SPOOFED',
+            'rejection_reason' => 'SPOOFED',
+            'processed_at' => now(),
+        ]);
+
+        $this->assertNull($payout->reviewed_by);
+        $this->assertNull($payout->transfer_reference);
+        $this->assertNull($payout->rejection_reason);
+        $this->assertNull($payout->processed_at);
+    }
+
+    public function test_payout_service_blocks_admin_self_action_when_called_directly(): void
+    {
+        $this->creatorUser->forceFill(['is_admin' => true])->save();
+        $service = app(PayoutService::class);
+        $wallet = app(WalletService::class);
+
+        $payout = $service->request($this->creator, [
+            'bank_code' => 'bca',
+            'account_number' => '1234567890',
+            'account_holder' => 'Self Admin',
+            'amount' => 50000,
+        ]);
+        $balanceAfterRequest = $wallet->getBalance($this->creator);
+
+        // Self approve blocked directly on service
+        try {
+            $service->approve($payout, $this->creatorUser);
+            $this->fail('Expected DomainException on direct self approve.');
+        } catch (\DomainException) {
+            $this->assertSame('requested', $payout->fresh()->status->value);
+        }
+
+        // Self reject blocked directly on service (and balance must NOT be refunded)
+        try {
+            $service->reject($payout, $this->creatorUser, 'Self reject');
+            $this->fail('Expected DomainException on direct self reject.');
+        } catch (\DomainException) {
+            $this->assertSame('requested', $payout->fresh()->status->value);
+            $this->assertSame($balanceAfterRequest, $wallet->getBalance($this->creator));
+        }
+
+        // Other admin approves; self markPaid MUST still be blocked directly on service
+        $approved = $service->approve($payout, $this->admin);
+        try {
+            $service->markPaid($approved, $this->creatorUser, 'SELF-REF-999');
+            $this->fail('Expected DomainException on direct self markPaid.');
+        } catch (\DomainException) {
+            $this->assertSame('approved', $payout->fresh()->status->value);
+            $this->assertNull($payout->fresh()->transfer_reference);
+        }
     }
 }

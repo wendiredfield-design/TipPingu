@@ -122,11 +122,11 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
             if (in_array($state, ['expire', 'deny', 'cancel'], true) || $fraudStatus === 'deny') {
                 $newStatus = $state === 'expire' ? DonationStatus::Expired : DonationStatus::Failed;
-                $donation->update([
+                $donation->forceFill([
                     'status' => $newStatus->value,
                     'fraud_status' => $fraudStatus,
                     'midtrans_transaction_id' => $donation->midtrans_transaction_id ?? $remoteTxId,
-                ]);
+                ])->save();
                 CreatorDonationUpdated::dispatch($donation);
 
                 return;
@@ -138,7 +138,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
             if (! $isPaid) {
                 if ($fraudStatus === 'challenge') {
-                    $donation->update(['fraud_status' => 'challenge']);
+                    $donation->forceFill(['fraud_status' => 'challenge'])->save();
                     Log::warning('donation.fraud_challenge', ['order_id' => $this->orderId]);
                 }
 
@@ -158,7 +158,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            $donation->update([
+            $donation->forceFill([
                 'status' => DonationStatus::Paid->value,
                 'midtrans_transaction_id' => $donation->midtrans_transaction_id ?? $remoteTxId,
                 'payment_type' => $remotePaymentType ?? $donation->payment_type,
@@ -166,7 +166,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
                 'fee_amount' => $fee,
                 'net_amount' => $net,
                 'paid_at' => now(),
-            ]);
+            ])->save();
 
             $wallet->creditDonation($donation, $net);
 
@@ -268,11 +268,11 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
         ]);
 
         $fullyRefunded = bccomp($newCumulative, $net, 2) >= 0;
-        $donation->update([
+        $donation->forceFill([
             'status' => $fullyRefunded ? DonationStatus::Refunded->value : DonationStatus::Paid->value,
             'refund_amount' => $newCumulative,
             'refunded_at' => $fullyRefunded ? now() : $donation->refunded_at,
-        ]);
+        ])->save();
 
         CreatorDonationUpdated::dispatch($donation);
         Log::warning('donation.reversed', [

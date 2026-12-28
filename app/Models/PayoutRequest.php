@@ -19,10 +19,6 @@ class PayoutRequest extends Model
         'account_number',
         'account_holder',
         'status',
-        'reviewed_by',
-        'transfer_reference',
-        'rejection_reason',
-        'processed_at',
     ];
 
     protected function casts(): array

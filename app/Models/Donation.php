@@ -23,18 +23,10 @@ class Donation extends Model
         'donor_name',
         'requested_amount',
         'gross_amount',
-        'fee_amount',
-        'net_amount',
-        'refund_amount',
         'fee_bearer',
-        'mdr_rate',
         'message',
-        'status',
-        'fraud_status',
         'payment_url_or_qr',
         'expires_at',
-        'paid_at',
-        'refunded_at',
     ];
 
     protected function casts(): array

@@ -10,6 +10,7 @@ use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\User;
 use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Contracts\Broadcasting\Factory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -32,7 +33,7 @@ class OverlayAndRealtimeTest extends TestCase
             'username' => 'overlay_demo',
             'display_name' => 'Overlay Demo',
         ]);
-        $this->donation = Donation::create([
+        $this->donation = Donation::forceCreate([
             'creator_id' => $this->creator->id,
             'order_id' => '01J00000000000000000000300',
             'donor_name' => 'Siti',
@@ -52,22 +53,31 @@ class OverlayAndRealtimeTest extends TestCase
     {
         $token = $this->creator->overlay_token;
 
-        $this->get("/overlay/{$token}")->assertOk()->assertSee('Overlay Donasi');
+        $this->get("/overlay/{$token}")
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('Overlay Donasi');
         $this->get('/overlay/not-a-valid-uuid')->assertNotFound();
 
         $this->getJson("/api/overlay/{$token}/pending")
             ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.name', 'Siti')
             ->assertJsonPath('data.0.amount', 25000);
 
         $this->postJson("/api/overlay/{$token}/ack/{$this->donation->id}", ['state' => 'playing'])
-            ->assertOk();
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private');
         $this->assertDatabaseHas('overlay_queues', ['donation_id' => $this->donation->id, 'state' => 'playing']);
 
         $this->postJson("/api/overlay/{$token}/ack/{$this->donation->id}", ['state' => 'played'])
-            ->assertOk();
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private');
         $this->assertDatabaseHas('overlay_queues', ['donation_id' => $this->donation->id, 'state' => 'played']);
+
+        // Unknown / foreign donation_id returns 404
+        $this->postJson("/api/overlay/{$token}/ack/999999", ['state' => 'played'])->assertNotFound();
 
         // Once played, pending is empty
         $this->getJson("/api/overlay/{$token}/pending")
@@ -78,6 +88,38 @@ class OverlayAndRealtimeTest extends TestCase
     public function test_overlay_rejects_invalid_token_format(): void
     {
         $this->getJson('/api/overlay/invalid-token/pending')->assertNotFound();
+    }
+
+    public function test_creator_cannot_ack_other_creators_donation_overlay(): void
+    {
+        $otherUser = User::factory()->create();
+        $otherCreator = Creator::create([
+            'user_id' => $otherUser->id,
+            'username' => 'other_overlay_creator',
+            'display_name' => 'Other Overlay Creator',
+        ]);
+
+        // Other creator tries to ack $this->donation (belongs to $this->creator) using own overlay token
+        $res = $this->postJson("/api/overlay/{$otherCreator->overlay_token}/ack/{$this->donation->id}", [
+            'state' => 'played',
+        ]);
+
+        $res->assertNotFound()
+            ->assertJsonMissingPath('donor_name')
+            ->assertJsonMissingPath('amount')
+            ->assertJsonMissingPath('overlay_token');
+
+        $content = (string) $res->getContent();
+        $this->assertStringNotContainsString('Siti', $content);
+        $this->assertStringNotContainsString('Semangat live!', $content);
+        $this->assertStringNotContainsString($this->creator->overlay_token, $content);
+
+        // Original creator's overlay queue MUST remain untouched
+        $this->assertDatabaseHas('overlay_queues', [
+            'donation_id' => $this->donation->id,
+            'creator_id' => $this->creator->id,
+            'state' => 'queued',
+        ]);
     }
 
     public function test_broadcast_events_use_expected_channels_and_payloads(): void
@@ -104,7 +146,7 @@ class OverlayAndRealtimeTest extends TestCase
 
         // Load channels.php and verify callback directly
         $channels = require base_path('routes/channels.php');
-        $broadcaster = app(\Illuminate\Contracts\Broadcasting\Factory::class)->connection();
+        $broadcaster = app(Factory::class)->connection();
 
         $auth = $broadcaster->getChannels();
         $callback = $auth['creator.{creatorId}'] ?? null;

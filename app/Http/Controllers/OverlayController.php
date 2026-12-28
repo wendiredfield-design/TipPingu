@@ -16,28 +16,32 @@ class OverlayController
     {
         $items = $this->creator($token)->overlayQueues()
             ->whereIn('state', ['queued', 'playing'])
+            ->whereHas('donation.creator')
             ->with('donation.creator')
             ->oldest('id')
             ->limit(20)
             ->get()
             ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
 
-        return response()->json(['data' => $items]);
+        return response()->json(['data' => $items])->header('Cache-Control', 'no-store, private');
     }
 
     public function ack(Request $request, string $token, int $id): JsonResponse
     {
         $state = $request->validate(['state' => ['required', 'in:playing,played']])['state'];
+        $creator = $this->creator($token);
 
-        $this->creator($token)->overlayQueues()
-            ->where('donation_id', $id)
-            ->whereIn('state', ['queued', 'playing'])
-            ->update([
+        $item = $creator->overlayQueues()->where('donation_id', $id)->first();
+        abort_unless($item !== null, 404);
+
+        if (in_array($item->state->value, ['queued', 'playing'], true)) {
+            $item->update([
                 'state' => $state,
                 'played_at' => $state === 'played' ? now() : null,
             ]);
+        }
 
-        return response()->json(['message' => 'OK']);
+        return response()->json(['message' => 'OK'])->header('Cache-Control', 'no-store, private');
     }
 
     private function creator(string $token): Creator

@@ -63,8 +63,6 @@ class DonationController
             'donor_name' => $d->donor_name,
             'requested_amount' => (int) $d->requested_amount,
             'gross_amount' => (int) $d->gross_amount,
-            'fee_amount' => (string) $d->fee_amount,
-            'net_amount' => (string) $d->net_amount,
             'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
             'status' => $d->status->value,
             'payment_url_or_qr' => $d->status->value === 'pending' ? $d->payment_url_or_qr : null,
@@ -90,6 +88,7 @@ class DonationController
         ]);
 
         $orderId = is_string($payload['order_id'] ?? null) ? substr(trim($payload['order_id']), 0, 64) : null;
+        $loggedPayload = $this->redactWebhookPayload($payload);
 
         if (! $gateway->isConfigured()) {
             WebhookLog::create([
@@ -97,7 +96,7 @@ class DonationController
                 'order_id' => $orderId,
                 'signature_valid' => false,
                 'http_status' => 403,
-                'payload' => $payload,
+                'payload' => $loggedPayload,
                 'error_message' => 'MIDTRANS_SERVER_KEY is empty or not configured.',
             ]);
 
@@ -105,12 +104,13 @@ class DonationController
         }
 
         $valid = $gateway->verify($payload);
+        $orderExists = $valid && $orderId !== null && Donation::where('order_id', $orderId)->exists();
         $errorMessage = null;
         $httpStatus = $valid ? 200 : 403;
 
         if (! $valid) {
             $errorMessage = 'Invalid signature or payload format';
-        } elseif ($orderId === null || ! Donation::where('order_id', $orderId)->exists()) {
+        } elseif (! $orderExists) {
             $errorMessage = 'Unknown order_id';
         }
 
@@ -119,7 +119,7 @@ class DonationController
             'order_id' => $orderId,
             'signature_valid' => $valid,
             'http_status' => $httpStatus,
-            'payload' => $payload,
+            'payload' => $loggedPayload,
             'error_message' => $errorMessage,
         ]);
 
@@ -127,7 +127,7 @@ class DonationController
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 
-        if ($orderId === null || ! Donation::where('order_id', $orderId)->exists()) {
+        if (! $orderExists) {
             return response()->json(['message' => 'Ignored'], 200);
         }
 
@@ -135,6 +135,15 @@ class DonationController
         $log->update(['processed_at' => now()]);
 
         return response()->json(['message' => 'OK']);
+    }
+
+    private function redactWebhookPayload(array $payload): array
+    {
+        if (isset($payload['signature_key']) && is_string($payload['signature_key']) && $payload['signature_key'] !== '') {
+            $payload['signature_key'] = '[REDACTED:sha256:'.substr(hash('sha256', $payload['signature_key']), 0, 12).']';
+        }
+
+        return $payload;
     }
 
     private function extractIdempotencyKey(Request $request): ?string

@@ -37,40 +37,45 @@ class CreatorTest extends TestCase
         [$userA, $creatorA] = $this->makeCreator('creator_a');
         [$userB, $creatorB] = $this->makeCreator('creator_b');
 
-        $paidA = $creatorA->donations()->create([
+        $paidA = $creatorA->donations()->make([
             'order_id' => '01J00000000000000000000001',
             'donor_name' => 'Donatur A',
             'requested_amount' => 10000,
             'gross_amount' => 10000,
+        ]);
+        $paidA->forceFill([
             'fee_amount' => 70,
             'net_amount' => 9930,
             'status' => 'paid',
             'paid_at' => now(),
-        ]);
+        ])->save();
 
-        $creatorA->donations()->create([
+        $pendingA = $creatorA->donations()->make([
             'order_id' => '01J00000000000000000000002',
             'donor_name' => 'Donatur Pending',
             'requested_amount' => 15000,
             'gross_amount' => 15000,
-            'status' => 'pending',
         ]);
+        $pendingA->forceFill(['status' => 'pending'])->save();
 
-        $paidB = $creatorB->donations()->create([
+        $paidB = $creatorB->donations()->make([
             'order_id' => '01J00000000000000000000003',
             'donor_name' => 'Donatur B',
             'requested_amount' => 20000,
             'gross_amount' => 20000,
+        ]);
+        $paidB->forceFill([
             'fee_amount' => 140,
             'net_amount' => 19860,
             'status' => 'paid',
             'paid_at' => now(),
-        ]);
+        ])->save();
 
         Sanctum::actingAs($userA, ['creator:read', 'creator:overlay']);
 
-        $this->getJson('/api/creator/donations?status=paid')
+        $this->getJson('/api/creator/donations?status=paid&date='.now()->toDateString())
             ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.order_id', $paidA->order_id)
             ->assertJsonPath('summary.paid_count', 1);
@@ -90,7 +95,7 @@ class CreatorTest extends TestCase
         [$user, $creator] = $this->makeCreator('streamer');
         $oldToken = $creator->overlay_token;
 
-        $donation = Donation::create([
+        $donation = Donation::forceCreate([
             'creator_id' => $creator->id,
             'order_id' => '01J00000000000000000000010',
             'donor_name' => 'Budi',

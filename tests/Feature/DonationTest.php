@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\BlockedWord;
 use App\Models\Creator;
+use App\Models\Donation;
 use App\Models\User;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -73,11 +74,13 @@ class DonationTest extends TestCase
             'net_amount' => 49650,
         ]);
 
-        // Status endpoint works
+        // Status endpoint works and does NOT expose internal fee_amount/net_amount (L-1)
         $this->getJson('/api/donations/'.$first->json('order_id'))
             ->assertOk()
             ->assertJsonPath('status', 'pending')
-            ->assertJsonPath('gross_amount', 50000);
+            ->assertJsonPath('gross_amount', 50000)
+            ->assertJsonMissingPath('fee_amount')
+            ->assertJsonMissingPath('net_amount');
     }
 
     public function test_donor_fee_bearer_bumps_gross_amount_so_creator_receives_requested_amount(): void
@@ -186,5 +189,34 @@ class DonationTest extends TestCase
             'order_id' => $res->json('order_id'),
             'message' => 'class pass tidak kena, tapi *** dan *** disensor',
         ]);
+    }
+
+    public function test_donation_sensitive_fields_are_guarded_from_mass_assignment(): void
+    {
+        $donation = new Donation;
+        $donation->fill([
+            'creator_id' => $this->creator->id,
+            'order_id' => '01J00000000000000000000999',
+            'donor_name' => 'Donor',
+            'requested_amount' => 10000,
+            'gross_amount' => 10000,
+            'status' => 'paid',
+            'fee_amount' => 0,
+            'net_amount' => 999999,
+            'refund_amount' => 5000,
+            'fraud_status' => 'accept',
+            'paid_at' => now(),
+            'refunded_at' => now(),
+            'mdr_rate' => '0.000001',
+        ]);
+
+        $this->assertNull($donation->status);
+        $this->assertNull($donation->fee_amount);
+        $this->assertNull($donation->net_amount);
+        $this->assertNull($donation->refund_amount);
+        $this->assertNull($donation->fraud_status);
+        $this->assertNull($donation->paid_at);
+        $this->assertNull($donation->refunded_at);
+        $this->assertNull($donation->mdr_rate);
     }
 }

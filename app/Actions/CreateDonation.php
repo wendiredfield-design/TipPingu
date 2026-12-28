@@ -61,7 +61,7 @@ class CreateDonation
 
             $expiryMinutes = max(5, min(1440, (int) config('donation.expiry_minutes', 15)));
 
-            $donation = $creator->donations()->create([
+            $donation = $creator->donations()->make([
                 'order_id' => (string) Str::ulid(),
                 'idempotency_key' => $idempotencyKey,
                 'payment_type' => 'qris',
@@ -69,19 +69,21 @@ class CreateDonation
                 'donor_name' => mb_substr($donorName, 0, 50),
                 'requested_amount' => bcadd((string) $requested, '0', 2),
                 'gross_amount' => bcadd((string) $gross, '0', 2),
-                'fee_amount' => $estimatedFee,
-                'net_amount' => $estimatedNet,
                 'fee_bearer' => $creator->fee_bearer->value,
-                'mdr_rate' => bcadd($mdrRate, '0', 6),
                 'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
-                'status' => 'pending',
                 'expires_at' => now()->addMinutes($expiryMinutes),
             ]);
+            $donation->forceFill([
+                'fee_amount' => $estimatedFee,
+                'net_amount' => $estimatedNet,
+                'mdr_rate' => bcadd($mdrRate, '0', 6),
+                'status' => 'pending',
+            ])->save();
 
             try {
                 $charge = $this->gateway->charge($donation->order_id, $gross);
             } catch (\Throwable $e) {
-                $donation->update(['status' => 'failed']);
+                $donation->forceFill(['status' => 'failed'])->save();
                 report($e);
                 abort(502, 'Pembayaran sedang bermasalah, silakan coba lagi.');
             }
