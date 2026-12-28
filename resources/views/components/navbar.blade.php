@@ -3,7 +3,7 @@
     'dynamicProfile' => false,
 ])
 
-<header class="sticky top-0 z-30 border-b border-sk-border bg-sk-sidebar/85 backdrop-blur-md">
+<header class="sticky top-0 z-30 border-b border-sk-border bg-sk-sidebar/90 backdrop-blur-md">
     <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <div class="flex min-w-0 items-center gap-3">
             <button
@@ -22,14 +22,14 @@
 
             <div class="flex min-w-0 items-center gap-2.5 lg:hidden">
                 <span class="sk-gradient-bg flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" aria-hidden="true">
-                    <svg class="h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <svg class="h-4 w-4 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
                     </svg>
                 </span>
-                <span class="truncate text-sm font-bold tracking-[0.1em] text-white">SUPPORTKU</span>
+                <span class="truncate text-sm font-bold tracking-[0.12em] text-sk-text">SUPPORTKU</span>
             </div>
 
-            <h1 id="skNavbarTitle" class="hidden truncate text-lg font-semibold tracking-tight text-white lg:block">{{ $pageTitle }}</h1>
+            <h1 id="skNavbarTitle" class="hidden truncate text-lg font-semibold tracking-tight text-sk-text lg:block">{{ $pageTitle }}</h1>
         </div>
 
         <div class="flex shrink-0 items-center gap-2.5 sm:gap-3">
@@ -39,11 +39,11 @@
 
             @if ($dynamicProfile)
                 <div id="skNavProfile" hidden class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-2.5 py-1.5 sm:px-3">
-                    <span id="skNavAvatar" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">?</span>
+                    <span id="skNavAvatar" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">?</span>
                     <div class="hidden min-w-0 sm:block">
                         <div class="flex items-center gap-2">
-                            <span id="skNavName" class="max-w-[140px] truncate text-xs font-semibold text-white"></span>
-                            <span id="skNavRole" class="inline-flex items-center rounded-full border border-sk-violet/40 bg-sk-purple/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-sk-violet"></span>
+                            <span id="skNavName" class="max-w-[140px] truncate text-xs font-semibold text-sk-text"></span>
+                            <span id="skNavRole" class="inline-flex items-center rounded-full border border-sk-red-bright/40 bg-sk-red/18 px-2 py-0.5 text-[10px] font-semibold leading-none text-[#FF8A93]"></span>
                         </div>
                         <p id="skNavEmail" class="max-w-[180px] truncate text-[11px] text-sk-muted"></p>
                     </div>
@@ -51,10 +51,10 @@
             @else
                 @auth
                     <div class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-3 py-1.5">
-                        <span class="flex h-7 w-7 items-center justify-center rounded-full bg-sk-purple/25 text-xs font-bold text-sk-violet" aria-hidden="true">
+                        <span class="flex h-7 w-7 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">
                             {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
                         </span>
-                        <span class="hidden max-w-[140px] truncate text-sm font-medium text-white sm:block">
+                        <span class="hidden max-w-[140px] truncate text-sm font-medium text-sk-text sm:block">
                             {{ auth()->user()->name }}
                         </span>
                     </div>

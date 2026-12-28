@@ -1,0 +1,1375 @@
+<script type="module">
+const INITIAL_TAB = @json($initialTab ?? 'overview');
+const TOKEN_KEY = 'donasi_sanctum_token';
+const CREATOR_FLAG_KEY = 'donasi_has_creator';
+let token = sessionStorage.getItem(TOKEN_KEY) || '';
+let currentUser = null;
+let creatorInfo = null;
+let isAdmin = false;
+let hasCreator = false;
+let payoutFee = 2500;
+let minPayout = 50000;
+let regenArmed = false;
+let regenTimeout = null;
+let payoutIdemKey = null;
+let payoutIdemPayload = null;
+let payoutSubmitting = false;
+let donationPage = 1;
+let donationsLoading = false;
+let donationFilters = { status: '', date: '' };
+let payoutPage = 1;
+let payoutsLoading = false;
+let payoutBanks = {};
+let adminPayoutPage = 1;
+let adminPayoutFilter = '';
+let adminPayoutLoading = false;
+let activeAdminPayoutAction = null;
+let adminPayoutActionSubmitting = false;
+let echoChannel = null;
+let walletPage = 1;
+let walletLastPage = 1;
+let walletPrevUrl = null;
+let walletNextUrl = null;
+let walletLoading = false;
+
+// CS State
+let activeCsTicketId = null;
+let activeAdminCsTicketId = null;
+let csReplyType = 'text';
+let csVnFile = null;
+let csVnDuration = 0;
+let csRecorder = null;
+let csRecordChunks = [];
+let csRecordTimer = null;
+let csRecordSec = 0;
+
+const TAB_TITLES = {
+    overview: 'Dashboard Kreator',
+    donations: 'Riwayat Donasi',
+    wallet: 'Wallet & Liability',
+    payouts: 'Payout',
+    overlay: 'OBS Overlay',
+    support: 'Customer Service',
+    profile: 'Profil Pengguna',
+    settings: 'Pengaturan Akun',
+    'admin-payouts': 'Admin Payout',
+    'admin-cs': 'Admin Customer Service',
+};
+
+const fmtRp = (v) => 'Rp' + Number(v || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+const fmtDur = (sec) => {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+};
+const fmtSize = (bytes) => !bytes ? '' : (bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1048576).toFixed(2) + ' MB');
+const toast = document.getElementById('toast');
+
+function notify(msg, type = 'info') {
+    toast.hidden = false;
+    toast.textContent = msg;
+    const styles = {
+        success: 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300',
+        error: 'border-sk-danger/55 bg-sk-red/18 text-[#FF8A93]',
+        warning: 'border-sk-pending/45 bg-sk-pending/12 text-[#FDE047]',
+        info: 'border-sk-red-bright/40 bg-sk-card text-sk-text',
+    };
+    toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (styles[type] || styles.info);
+}
+
+function statusBadgeClass(status) {
+    const base = 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ';
+    if (status === 'paid' || status === 'resolved') return base + 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300';
+    if (['pending', 'requested', 'approved', 'in_progress', 'open'].includes(status)) return base + 'border-sk-pending/40 bg-sk-pending/12 text-[#FDE047]';
+    if (status === 'refunded' || status === 'closed') return base + 'border-sk-border bg-sk-elevated text-sk-secondary';
+    return base + 'border-sk-danger/50 bg-sk-red/18 text-[#FF8A93]';
+}
+
+function statusLabel(status) {
+    const labels = {
+        paid: 'Berhasil',
+        pending: 'Menunggu pembayaran',
+        expired: 'Kedaluwarsa',
+        failed: 'Gagal',
+        refunded: 'Dikembalikan',
+        requested: 'Menunggu tinjauan',
+        approved: 'Disetujui',
+        rejected: 'Ditolak',
+        open: 'Terbuka',
+        in_progress: 'Diproses',
+        resolved: 'Selesai',
+        closed: 'Ditutup',
+    };
+    return labels[status] || status || '-';
+}
+
+function fmtDateTime(value) {
+    if (!value) return '-';
+    const dt = new Date(value);
+    return Number.isNaN(dt.getTime()) ? String(value) : dt.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
+}
+
+function fmtDate(value) {
+    if (!value) return '-';
+    const dt = new Date(value);
+    return Number.isNaN(dt.getTime()) ? String(value) : dt.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' });
+}
+
+function safeHref(url) {
+    try {
+        const u = new URL(String(url || ''));
+        return ['http:', 'https:'].includes(u.protocol) ? u.href : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function renderMediaBlock(media) {
+    if (!media) return null;
+    const type = media.type || media.message_type || 'text';
+    const wrap = document.createElement('div');
+    wrap.className = 'mt-2 space-y-2';
+
+    const vUrl = safeHref(media.video_url);
+    if (type === 'video_link' && vUrl) {
+        const box = document.createElement('div');
+        box.className = 'overflow-hidden rounded-xl border border-sk-border bg-sk-bg';
+        const embedUrl = safeHref(media.video_embed_url);
+        if (embedUrl) {
+            const iframeWrap = document.createElement('div');
+            iframeWrap.className = 'aspect-video w-full max-w-sm bg-black';
+            const iframe = document.createElement('iframe');
+            iframe.src = embedUrl;
+            iframe.title = 'Video preview';
+            iframe.className = 'h-full w-full';
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.setAttribute('allowfullscreen', '');
+            iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+            iframeWrap.append(iframe);
+            box.append(iframeWrap);
+        }
+        const bar = document.createElement('div');
+        bar.className = 'flex items-center justify-between gap-2 px-3 py-1.5 text-xs';
+        const lbl = document.createElement('span');
+        lbl.className = 'font-semibold uppercase text-[#FF8A93]';
+        lbl.textContent = media.video_provider || 'Video';
+        const a = document.createElement('a');
+        a.href = vUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer nofollow';
+        a.className = 'truncate text-sk-secondary underline hover:text-sk-text';
+        a.textContent = 'Buka Video ↗';
+        bar.append(lbl, a);
+        box.append(bar);
+        wrap.append(box);
+        return wrap;
+    }
+
+    const audioObj = media.audio || media.media || null;
+    if ((type === 'voice_note' || type === 'audio') && audioObj?.url) {
+        const box = document.createElement('div');
+        box.className = 'w-full max-w-xs space-y-1.5 rounded-xl border border-sk-border bg-sk-bg/90 p-2.5';
+        const meta = document.createElement('div');
+        meta.className = 'flex items-center justify-between gap-2 text-[11px]';
+        const name = document.createElement('span');
+        name.className = 'truncate font-medium text-sk-text';
+        name.textContent = (type === 'voice_note' ? 'Voice Note • ' : 'Audio • ') + (audioObj.original_name || 'audio');
+        const info = document.createElement('span');
+        info.className = 'shrink-0 font-mono text-sk-muted';
+        info.textContent = [audioObj.duration_seconds ? fmtDur(audioObj.duration_seconds) : '', fmtSize(audioObj.size_bytes)].filter(Boolean).join(' • ');
+        meta.append(name, info);
+        const audio = document.createElement('audio');
+        audio.controls = true;
+        audio.preload = 'metadata';
+        audio.src = audioObj.url;
+        audio.className = 'sk-audio';
+        box.append(meta, audio);
+        wrap.append(box);
+        return wrap;
+    }
+
+    return null;
+}
+
+async function api(path, options = {}) {
+    const isFormData = options.body instanceof FormData;
+    const headers = {
+        Accept: 'application/json',
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(options.headers || {}),
+    };
+    const res = await fetch('/api/' + path, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== 'login') {
+        const err = new Error(data.message || 'Sesi berakhir, silakan login kembali.');
+        err.status = res.status;
+        clearSession();
+        throw err;
+    }
+    if (!res.ok) {
+        const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(' ') : 'Permintaan gagal.');
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+    }
+    return data;
+}
+
+function updateNavbarProfile() {
+    const box = document.getElementById('skNavProfile');
+    if (!box) return;
+    if (!currentUser) { box.hidden = true; return; }
+    box.hidden = false;
+    const name = creatorInfo?.display_name || currentUser.name || 'Pengguna';
+    document.getElementById('skNavAvatar').textContent = name.charAt(0).toUpperCase();
+    document.getElementById('skNavName').textContent = name;
+    document.getElementById('skNavEmail').textContent = currentUser.email || '';
+    document.getElementById('skNavRole').textContent = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Admin') : (hasCreator ? 'Kreator' : 'Pengguna');
+}
+
+function applyNavVisibility() {
+    document.querySelectorAll('[data-sk-creator-nav]').forEach((el) => { el.hidden = !hasCreator; });
+    document.querySelectorAll('[data-sk-admin-nav]').forEach((el) => { el.hidden = !isAdmin; });
+}
+
+function switchTab(tab) {
+    const allTabs = Object.keys(TAB_TITLES);
+    if (!allTabs.includes(tab)) tab = hasCreator ? 'overview' : (isAdmin ? 'admin-payouts' : 'support');
+    if (['overview', 'donations', 'wallet', 'payouts', 'overlay'].includes(tab) && !hasCreator) {
+        tab = isAdmin ? 'admin-payouts' : 'support';
+    }
+    if (['admin-payouts', 'admin-cs'].includes(tab) && !isAdmin) {
+        tab = hasCreator ? 'overview' : 'support';
+    }
+
+    allTabs.forEach((key) => {
+        const panel = document.getElementById('panel-' + key);
+        if (panel) panel.hidden = key !== tab;
+    });
+
+    document.querySelectorAll('[data-sk-tab]').forEach((btn) => {
+        const active = btn.getAttribute('data-sk-tab') === tab;
+        btn.classList.toggle('sk-nav-item-active', active);
+        if (active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+        const icon = btn.querySelector('.sk-nav-icon');
+        if (icon) {
+            icon.classList.toggle('text-sk-red-bright', active);
+            icon.classList.toggle('text-sk-muted', !active);
+        }
+    });
+
+    const title = TAB_TITLES[tab] || 'Dashboard';
+    const desktopTitle = document.getElementById('skNavbarTitle');
+    const mobileTitle = document.getElementById('skMobileTitle');
+    if (desktopTitle) desktopTitle.textContent = title;
+    if (mobileTitle) mobileTitle.textContent = title;
+
+    window.SupportkuUI?.closeDrawer?.();
+
+    if (tab === 'admin-payouts') loadAdminPayouts(adminPayoutPage);
+    if (tab === 'admin-cs') loadAdminCsTickets();
+    if (tab === 'support') loadCsTickets();
+    if (tab === 'profile') populateProfileForm();
+    if (tab === 'settings') populateSettingsForm();
+}
+
+function clearSession() {
+    token = '';
+    currentUser = null;
+    creatorInfo = null;
+    isAdmin = false;
+    hasCreator = false;
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(CREATOR_FLAG_KEY);
+    if (echoChannel && window.Echo) {
+        try { window.Echo.leave(echoChannel.name); } catch (_) {}
+        echoChannel = null;
+    }
+    document.getElementById('authSection').hidden = false;
+    document.getElementById('noCreatorSection').hidden = true;
+    document.getElementById('appSection').hidden = true;
+    document.getElementById('headerActions').hidden = true;
+    updateNavbarProfile();
+    applyNavVisibility();
+    const desktopTitle = document.getElementById('skNavbarTitle');
+    if (desktopTitle) desktopTitle.textContent = 'Dashboard Kreator';
+}
+
+function setRtStatus(label, online) {
+    const badge = document.getElementById('rtBadge');
+    badge.replaceChildren();
+    const dot = document.createElement('span');
+    dot.className = 'h-2 w-2 rounded-full ' + (online ? 'bg-sk-red-bright' : 'bg-sk-muted');
+    badge.append(dot, document.createTextNode(' ' + label));
+    const ovDot = document.getElementById('overviewRtDot');
+    const ovText = document.getElementById('overviewRtText');
+    if (ovDot) ovDot.className = 'h-2.5 w-2.5 rounded-full ' + (online ? 'bg-sk-red-bright' : 'bg-sk-muted');
+    if (ovText) ovText.textContent = label;
+}
+
+function connectRealtime() {
+    if (!window.Echo || !creatorInfo) return;
+    try {
+        window.Echo.connector.options.authEndpoint = '/api/broadcasting/auth';
+        window.Echo.connector.options.auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } };
+        if (window.Echo.connector.pusher?.config) {
+            window.Echo.connector.pusher.config.authEndpoint = '/api/broadcasting/auth';
+            window.Echo.connector.pusher.config.auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } };
+        }
+        echoChannel = window.Echo.private(`creator.${creatorInfo.id}`);
+        echoChannel.listen('.donation.updated', (ev) => {
+            notify(`Donasi ${ev.donor_name} (${fmtRp(ev.gross_amount)}) status: ${ev.status}`, ev.status === 'paid' ? 'success' : 'info');
+            loadDonations();
+            loadWallet(1, { notifyError: false });
+        });
+        window.Echo.connector.pusher?.connection?.bind('state_change', ({ current }) => {
+            setRtStatus(current === 'connected' ? 'Realtime' : current, current === 'connected');
+        });
+        setRtStatus('Menghubungkan', false);
+    } catch (_) {
+        setRtStatus('Offline', false);
+    }
+}
+
+function renderRecentDonations(rows) {
+    const list = document.getElementById('recentDonationsList');
+    const empty = document.getElementById('recentDonationsEmpty');
+    const recent = (rows || []).slice(0, 5);
+    if (!recent.length) {
+        list.replaceChildren();
+        empty.hidden = false;
+        return;
+    }
+    empty.hidden = true;
+    list.replaceChildren(...recent.map((x) => {
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap items-start justify-between gap-3 py-3';
+        const left = document.createElement('div');
+        left.className = 'min-w-0 flex-1';
+        const titleLine = document.createElement('div');
+        titleLine.className = 'flex flex-wrap items-center gap-2';
+        const name = document.createElement('span');
+        name.className = 'text-sm font-semibold text-sk-text';
+        name.textContent = x.donor_name;
+        const pill = document.createElement('span');
+        pill.className = statusBadgeClass(x.status);
+        pill.textContent = statusLabel(x.status);
+        titleLine.append(name, pill);
+        const msg = document.createElement('p');
+        msg.className = 'mt-0.5 text-xs text-sk-secondary';
+        msg.textContent = x.message || 'Tanpa pesan';
+        left.append(titleLine, msg);
+        const mediaEl = renderMediaBlock(x.media);
+        if (mediaEl) left.append(mediaEl);
+
+        const right = document.createElement('div');
+        right.className = 'shrink-0 text-right';
+        const gross = document.createElement('p');
+        gross.className = 'text-sm font-semibold text-sk-text';
+        gross.textContent = fmtRp(x.gross_amount);
+        const net = document.createElement('p');
+        net.className = 'text-xs text-sk-muted';
+        net.textContent = 'Net ' + fmtRp(x.net_amount);
+        right.append(gross, net);
+        row.append(left, right);
+        return row;
+    }));
+}
+
+async function loadMe() {
+    const data = await api('creator/me');
+    creatorInfo = data.creator;
+    hasCreator = true;
+    sessionStorage.setItem(CREATOR_FLAG_KEY, '1');
+    if (data.user) {
+        currentUser = { id: data.user.id, name: data.user.name, email: data.user.email, is_admin: Boolean(data.user.is_admin) };
+        isAdmin = Boolean(data.user.is_admin);
+    }
+    minPayout = Number(data.min_payout || 50000);
+    payoutFee = Number(data.payout_admin_fee || 2500);
+    document.getElementById('donateUrl').value = creatorInfo.donate_url;
+    document.getElementById('overviewDonateUrl').textContent = creatorInfo.donate_url;
+    document.getElementById('overlayUrl').value = creatorInfo.overlay_url;
+    document.getElementById('statBalance').textContent = fmtRp(data.balance);
+    document.getElementById('walletBalanceSummary').textContent = fmtRp(data.balance);
+    document.getElementById('payoutAvailableBalance').textContent = `Saldo wallet tersedia: ${fmtRp(data.balance)}. Liability tidak termasuk saldo payout.`;
+    document.getElementById('payoutRuleText').textContent = `Min ${fmtRp(minPayout)} • Biaya admin ${fmtRp(payoutFee)}`;
+    document.getElementById('payoutAmount').min = minPayout;
+
+    const bankSel = document.getElementById('bankCode');
+    payoutBanks = data.banks || {};
+    bankSel.replaceChildren(...Object.entries(payoutBanks).map(([code, name]) => {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = name;
+        return opt;
+    }));
+    updatePayoutCalc();
+    populateProfileForm();
+    populateSettingsForm();
+}
+
+async function loadDonations(page = donationPage) {
+    if (donationsLoading) return;
+    donationsLoading = true;
+    setDonationViewState('loading');
+    try {
+        const params = new URLSearchParams({ page: String(Math.max(1, Number(page) || 1)) });
+        if (donationFilters.status) params.set('status', donationFilters.status);
+        if (donationFilters.date) params.set('date', donationFilters.date);
+        const data = await api(`creator/donations?${params.toString()}`);
+        const rows = Array.isArray(data.data) ? data.data : [];
+        donationPage = Number(data.current_page || 1);
+
+        document.getElementById('overlayUrl').value = data.overlay_url || document.getElementById('overlayUrl').value;
+        if (data.summary?.balance !== undefined) {
+            document.getElementById('statBalance').textContent = fmtRp(data.summary.balance);
+            document.getElementById('walletBalanceSummary').textContent = fmtRp(data.summary.balance);
+            document.getElementById('payoutAvailableBalance').textContent = `Saldo wallet tersedia: ${fmtRp(data.summary.balance)}. Liability tidak termasuk saldo payout.`;
+        }
+        document.getElementById('statNet').textContent = fmtRp(data.summary?.paid_total_net);
+        document.getElementById('statCount').textContent = String(data.summary?.paid_count ?? 0);
+
+        if (!donationFilters.status && !donationFilters.date && donationPage === 1) {
+            renderRecentDonations(rows);
+        }
+
+        const tbody = document.getElementById('donationRows');
+        if (!rows.length) { tbody.replaceChildren(); setDonationViewState('empty'); return; }
+
+        tbody.replaceChildren(...rows.map((x) => {
+            const tr = document.createElement('tr');
+            tr.className = 'align-top transition hover:bg-sk-elevated/40';
+            const tdDate = document.createElement('td');
+            tdDate.className = 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary';
+            tdDate.textContent = fmtDate(x.created_at);
+            const tdName = document.createElement('td');
+            tdName.className = 'px-4 py-3 font-medium text-sk-text';
+            tdName.textContent = x.donor_name || '-';
+            const tdMsg = document.createElement('td');
+            tdMsg.className = 'min-w-[220px] max-w-md px-4 py-3 text-sk-secondary';
+            const msgText = document.createElement('p');
+            msgText.textContent = x.message || (x.media?.type && x.media.type !== 'text' ? '' : '-');
+            if (msgText.textContent) tdMsg.append(msgText);
+            const mediaEl = renderMediaBlock(x.media);
+            if (mediaEl) tdMsg.append(mediaEl);
+            const tdGross = document.createElement('td');
+            tdGross.className = 'whitespace-nowrap px-4 py-3 font-semibold text-sk-text';
+            tdGross.textContent = fmtRp(x.gross_amount);
+            const tdStatus = document.createElement('td');
+            tdStatus.className = 'px-4 py-3';
+            const pill = document.createElement('span');
+            pill.className = statusBadgeClass(x.status);
+            pill.textContent = statusLabel(x.status);
+            tdStatus.append(pill);
+            const tdAct = document.createElement('td');
+            tdAct.className = 'px-4 py-3';
+            if (x.status === 'paid') {
+                const replayBtn = document.createElement('button');
+                replayBtn.type = 'button';
+                replayBtn.className = 'sk-btn sk-btn-secondary px-2.5 py-1 text-xs';
+                replayBtn.textContent = 'Replay';
+                replayBtn.onclick = async () => {
+                    replayBtn.disabled = true;
+                    try {
+                        await api(`creator/overlay/replay/${x.id}`, { method: 'POST' });
+                        notify('Alert berhasil dikirim ulang ke overlay.', 'success');
+                    } catch (err) {
+                        notify(err.message, 'error');
+                    } finally { replayBtn.disabled = false; }
+                };
+                tdAct.append(replayBtn);
+            } else { tdAct.textContent = '-'; }
+            tr.append(tdDate, tdName, tdMsg, tdGross, tdStatus, tdAct);
+            return tr;
+        }));
+        renderPaginator('donation', data, loadDonations, false);
+        setDonationViewState('ready');
+    } catch (err) {
+        setDonationViewState('error', err.status ? `HTTP ${err.status}: ${err.message}` : err.message);
+    } finally { donationsLoading = false; }
+}
+
+function setDonationViewState(state, errorMessage = '') {
+    document.getElementById('donationsLoading').hidden = state !== 'loading';
+    document.getElementById('donationsError').hidden = state !== 'error';
+    document.getElementById('donationsEmpty').hidden = state !== 'empty';
+    document.getElementById('donationsTable').hidden = state !== 'ready';
+    document.getElementById('donationPagination').hidden = state !== 'ready';
+    if (state === 'error') document.getElementById('donationsErrorText').textContent = errorMessage;
+}
+
+function setPayoutViewState(state, errorMessage = '') {
+    document.getElementById('payoutsLoading').hidden = state !== 'loading';
+    document.getElementById('payoutsError').hidden = state !== 'error';
+    document.getElementById('payoutsEmpty').hidden = state !== 'empty';
+    document.getElementById('payoutsTable').hidden = state !== 'ready';
+    document.getElementById('payoutPagination').hidden = state !== 'ready';
+    if (state === 'error') document.getElementById('payoutsErrorText').textContent = errorMessage;
+}
+
+function renderPaginator(prefix, paginator, onPage, isLoading) {
+    const current = Number(paginator.current_page || 1);
+    const last = Math.max(1, Number(paginator.last_page || 1));
+    const total = Number(paginator.total ?? 0);
+    const from = paginator.from ?? (total ? 1 : 0);
+    const to = paginator.to ?? total;
+    document.getElementById(prefix + 'PageInfo').textContent = `Menampilkan ${from}–${to} dari ${total} data • Halaman ${current} dari ${last}`;
+    const buttons = document.getElementById(prefix + 'PageButtons');
+    const makeBtn = (label, page, disabled, active = false) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.disabled = disabled || isLoading;
+        b.className = 'sk-btn px-2.5 py-1 text-xs ' + (active ? 'sk-btn-primary' : 'sk-btn-secondary');
+        b.onclick = () => onPage(page);
+        return b;
+    };
+    const pages = new Set([1, last]);
+    for (let p = Math.max(1, current - 1); p <= Math.min(last, current + 1); p++) pages.add(p);
+    const sorted = [...pages].sort((a, b) => a - b);
+    const items = [makeBtn('‹', current - 1, current <= 1)];
+    let prev = 0;
+    sorted.forEach((p) => {
+        if (prev && p - prev > 1) {
+            const g = document.createElement('span');
+            g.className = 'px-1 text-xs text-sk-muted';
+            g.textContent = '…';
+            items.push(g);
+        }
+        items.push(makeBtn(String(p), p, false, p === current));
+        prev = p;
+    });
+    items.push(makeBtn('›', current + 1, current >= last));
+    buttons.replaceChildren(...items);
+}
+
+function maskAccountNumber(value) {
+    const a = String(value || '');
+    if (!a) return '-';
+    return a.length > 4 ? `${'•'.repeat(Math.min(a.length - 4, 12))}${a.slice(-4)}` : a;
+}
+
+function ledgerTypeLabel(entry) {
+    const ref = String(entry.reference_type || '').toLowerCase();
+    const dir = String(entry.direction || '').toLowerCase();
+    if (ref === 'donation') return dir === 'credit' ? 'Donasi Masuk' : 'Reversal Donasi';
+    if (ref === 'payout') return dir === 'credit' ? 'Pengembalian Payout' : 'Penarikan Payout';
+    if (ref === 'adjustment') return dir === 'credit' ? 'Penyesuaian Kredit' : 'Penyesuaian Debit';
+    return dir === 'credit' ? 'Kredit' : 'Debit';
+}
+
+function setWalletViewState(state, errMsg = '') {
+    document.getElementById('walletLedgerLoading').hidden = state !== 'loading';
+    document.getElementById('walletLedgerError').hidden = state !== 'error';
+    document.getElementById('walletLedgerEmpty').hidden = state !== 'empty';
+    const wrap = document.getElementById('walletLedgerTableWrap');
+    wrap.classList.toggle('md:block', state === 'ready');
+    wrap.classList.add('hidden');
+    document.getElementById('ledgerCards').hidden = state !== 'ready';
+    document.getElementById('walletPagination').hidden = state !== 'ready';
+    if (state === 'error') document.getElementById('walletLedgerErrorText').textContent = errMsg;
+}
+
+function updateWalletPaginationButtons() {
+    document.getElementById('walletPrevBtn').disabled = walletLoading || walletPage <= 1 || !walletPrevUrl;
+    document.getElementById('walletNextBtn').disabled = walletLoading || walletPage >= walletLastPage || !walletNextUrl;
+    document.getElementById('walletRefreshBtn').disabled = walletLoading;
+}
+
+async function loadWallet(page = walletPage, opts = {}) {
+    walletLoading = true;
+    updateWalletPaginationButtons();
+    setWalletViewState('loading');
+    try {
+        const data = await api(`creator/wallet?page=${encodeURIComponent(String(Math.max(1, Number(page) || 1)))}`);
+        document.getElementById('statBalance').textContent = fmtRp(data.balance);
+        document.getElementById('walletBalanceSummary').textContent = fmtRp(data.balance);
+        document.getElementById('payoutAvailableBalance').textContent = `Saldo wallet tersedia: ${fmtRp(data.balance)}. Liability tidak termasuk saldo payout.`;
+        document.getElementById('statLiability').textContent = fmtRp(data.liability_balance);
+        document.getElementById('walletLiabilitySummary').textContent = fmtRp(data.liability_balance);
+        document.getElementById('statPendingPayout').textContent = fmtRp(data.pending_payout_total);
+        document.getElementById('walletPendingPayoutSummary').textContent = fmtRp(data.pending_payout_total);
+
+        const c = data.consistency || {};
+        const ok = Boolean(c.consistent);
+        const cb = document.getElementById('consistencyBadge');
+        cb.textContent = ok ? 'Konsisten' : 'Tidak Konsisten';
+        cb.className = 'inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ' + (ok ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300' : 'border-sk-danger/55 bg-sk-red/18 text-[#FF8A93]');
+        document.getElementById('walletConsistencyAlert').hidden = ok;
+        document.getElementById('walletCredits').textContent = fmtRp(c.credits);
+        document.getElementById('walletDebits').textContent = fmtRp(c.debits);
+        document.getElementById('walletComputedBalance').textContent = fmtRp(c.computed_balance);
+        document.getElementById('walletLedgerBalance').textContent = fmtRp(c.ledger_balance);
+
+        const lc = data.liability_consistency || {};
+        const lok = Boolean(lc.consistent);
+        const lcb = document.getElementById('liabilityConsistencyBadge');
+        lcb.textContent = lok ? 'Konsisten' : 'Tidak Konsisten';
+        lcb.className = 'inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ' + (lok ? 'border-sk-pending/40 bg-sk-pending/12 text-[#FDE047]' : 'border-sk-danger/55 bg-sk-red/18 text-[#FF8A93]');
+        document.getElementById('liabilityConsistencyAlert').hidden = lok;
+        document.getElementById('liabilityIncreases').textContent = fmtRp(lc.increases);
+        document.getElementById('liabilityDecreases').textContent = fmtRp(lc.decreases);
+        document.getElementById('liabilityComputedBalance').textContent = fmtRp(lc.computed_liability);
+        document.getElementById('liabilityLedgerBalance').textContent = fmtRp(lc.ledger_liability);
+
+        const pg = data.ledgers || {};
+        const rows = Array.isArray(pg.data) ? pg.data : [];
+        walletPage = Number(pg.current_page || 1);
+        walletLastPage = Number(pg.last_page || 1);
+        walletPrevUrl = pg.prev_page_url || null;
+        walletNextUrl = pg.next_page_url || null;
+        const total = Number(pg.total ?? rows.length);
+        document.getElementById('walletLedgerTotal').textContent = `${total} transaksi`;
+
+        if (!rows.length) {
+            document.getElementById('ledgerRows').replaceChildren();
+            document.getElementById('ledgerCards').replaceChildren();
+            setWalletViewState('empty');
+        } else {
+            document.getElementById('ledgerRows').replaceChildren(...rows.map((x) => {
+                const isCredit = x.direction === 'credit';
+                const tr = document.createElement('tr');
+                tr.className = 'transition hover:bg-sk-elevated/40';
+                const c1 = document.createElement('td'); c1.className = 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary'; c1.textContent = fmtDateTime(x.created_at);
+                const c2 = document.createElement('td'); c2.className = 'px-4 py-3';
+                const b = document.createElement('span'); b.className = 'inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ' + (isCredit ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300' : 'border-sk-danger/45 bg-sk-red/18 text-[#FF8A93]'); b.textContent = ledgerTypeLabel(x);
+                const d = document.createElement('p'); d.className = 'mt-1 max-w-[240px] truncate text-xs text-sk-secondary'; d.textContent = x.description || '-';
+                c2.append(b, d);
+                const c3 = document.createElement('td'); c3.className = 'px-4 py-3 text-xs'; c3.textContent = `${x.reference_type || '-'}${x.reference_id ? ' #' + x.reference_id : ''}`;
+                const c4 = document.createElement('td'); c4.className = 'whitespace-nowrap px-4 py-3 text-right text-sm font-semibold ' + (isCredit ? 'text-emerald-400' : 'text-sk-muted'); c4.textContent = isCredit ? '+' + fmtRp(x.amount) : '-';
+                const c5 = document.createElement('td'); c5.className = 'whitespace-nowrap px-4 py-3 text-right text-sm font-semibold ' + (!isCredit ? 'text-[#FF8A93]' : 'text-sk-muted'); c5.textContent = !isCredit ? '-' + fmtRp(x.amount) : '-';
+                const c6 = document.createElement('td'); c6.className = 'whitespace-nowrap px-4 py-3 text-right text-sm font-semibold text-sk-text'; c6.textContent = fmtRp(x.balance_after);
+                tr.append(c1, c2, c3, c4, c5, c6);
+                return tr;
+            }));
+            document.getElementById('ledgerCards').replaceChildren(...rows.map((x) => {
+                const isCredit = x.direction === 'credit';
+                const card = document.createElement('article');
+                card.className = 'space-y-2 px-4 py-4 text-xs';
+                const top = document.createElement('div'); top.className = 'flex items-center justify-between gap-2';
+                const badge = document.createElement('span'); badge.className = 'font-semibold ' + (isCredit ? 'text-emerald-400' : 'text-[#FF8A93]'); badge.textContent = ledgerTypeLabel(x);
+                const amt = document.createElement('span'); amt.className = 'font-bold ' + (isCredit ? 'text-emerald-400' : 'text-[#FF8A93]'); amt.textContent = (isCredit ? '+' : '-') + fmtRp(x.amount);
+                top.append(badge, amt);
+                const desc = document.createElement('p'); desc.className = 'text-sk-secondary'; desc.textContent = x.description || '-';
+                const bot = document.createElement('div'); bot.className = 'flex justify-between text-sk-muted';
+                bot.append(document.createTextNode(fmtDateTime(x.created_at)), document.createTextNode('Saldo: ' + fmtRp(x.balance_after)));
+                card.append(top, desc, bot);
+                return card;
+            }));
+            document.getElementById('walletPageInfo').textContent = `Menampilkan ${pg.from ?? 1}–${pg.to ?? rows.length} dari ${total} transaksi • Halaman ${walletPage} dari ${walletLastPage}`;
+            setWalletViewState('ready');
+        }
+        if (opts.notifySuccess) notify('Data wallet & liability berhasil diperbarui.', 'success');
+    } catch (err) {
+        setWalletViewState('error', err.message);
+        if (opts.notifyError !== false) notify(err.message, 'error');
+    } finally { walletLoading = false; updateWalletPaginationButtons(); }
+}
+
+async function loadPayouts(page = payoutPage) {
+    if (payoutsLoading) return;
+    payoutsLoading = true;
+    setPayoutViewState('loading');
+    try {
+        const data = await api(`creator/payouts?page=${encodeURIComponent(String(Math.max(1, Number(page) || 1)))}`);
+        const pg = data.data || {};
+        const rows = Array.isArray(pg.data) ? pg.data : [];
+        payoutPage = Number(pg.current_page || 1);
+        if (data.banks) payoutBanks = data.banks;
+        const tbody = document.getElementById('payoutRows');
+        if (!rows.length) { tbody.replaceChildren(); setPayoutViewState('empty'); return; }
+        tbody.replaceChildren(...rows.map((x) => {
+            const tr = document.createElement('tr'); tr.className = 'transition hover:bg-sk-elevated/40';
+            const cells = [
+                fmtDateTime(x.created_at),
+                `${payoutBanks[x.bank_code] || String(x.bank_code || '').toUpperCase()} • ${maskAccountNumber(x.account_number)}`,
+                fmtRp(x.amount),
+                x.admin_fee != null ? fmtRp(x.admin_fee) : '-',
+                x.net_amount != null ? fmtRp(x.net_amount) : '-',
+            ];
+            cells.forEach((txt, i) => {
+                const td = document.createElement('td');
+                td.className = 'whitespace-nowrap px-4 py-3 ' + (i === 2 ? 'font-semibold text-sk-text' : 'text-xs text-sk-secondary');
+                td.textContent = txt;
+                tr.append(td);
+            });
+            const tdSt = document.createElement('td'); tdSt.className = 'px-4 py-3';
+            const p = document.createElement('span'); p.className = statusBadgeClass(x.status); p.textContent = statusLabel(x.status); tdSt.append(p);
+            const tdRef = document.createElement('td'); tdRef.className = 'px-4 py-3 text-xs text-sk-secondary'; tdRef.textContent = x.transfer_reference || x.rejection_reason || '-';
+            tr.append(tdSt, tdRef);
+            return tr;
+        }));
+        renderPaginator('payout', pg, loadPayouts, false);
+        setPayoutViewState('ready');
+    } catch (err) { setPayoutViewState('error', err.message); }
+    finally { payoutsLoading = false; }
+}
+
+function setAdminPayoutViewState(state, errMsg = '') {
+    document.getElementById('adminPayoutLoading').hidden = state !== 'loading';
+    document.getElementById('adminPayoutError').hidden = state !== 'error';
+    document.getElementById('adminPayoutEmpty').hidden = state !== 'empty';
+    document.getElementById('adminPayoutTable').hidden = state !== 'ready';
+    document.getElementById('adminPayoutPagination').hidden = state !== 'ready';
+    if (state === 'error') document.getElementById('adminPayoutErrorText').textContent = errMsg;
+}
+
+async function loadAdminPayouts(page = adminPayoutPage) {
+    if (!isAdmin || adminPayoutLoading) return;
+    adminPayoutLoading = true;
+    setAdminPayoutViewState('loading');
+    try {
+        const params = new URLSearchParams({ page: String(Math.max(1, Number(page) || 1)) });
+        if (adminPayoutFilter) params.set('status', adminPayoutFilter);
+        const pg = await api(`admin/payouts?${params.toString()}`);
+        const rows = Array.isArray(pg.data) ? pg.data : [];
+        adminPayoutPage = Number(pg.current_page || 1);
+        const tbody = document.getElementById('adminPayoutRows');
+        if (!rows.length) { tbody.replaceChildren(); setAdminPayoutViewState('empty'); return; }
+        tbody.replaceChildren(...rows.map((x) => {
+            const tr = document.createElement('tr'); tr.className = 'transition hover:bg-sk-elevated/40';
+            const addTd = (txt, cls = 'px-4 py-3 text-xs text-sk-secondary') => {
+                const td = document.createElement('td'); td.className = cls; td.textContent = txt; tr.append(td);
+            };
+            addTd(x.creator?.display_name ? `${x.creator.display_name} (@${x.creator.username})` : `Creator #${x.creator_id}`, 'px-4 py-3 text-xs text-sk-text');
+            addTd(fmtDateTime(x.created_at), 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary');
+            addTd(`${String(x.bank_code || '').toUpperCase()} • ${maskAccountNumber(x.account_number)}`, 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary');
+            addTd(x.account_holder || '-', 'px-4 py-3 text-xs text-sk-text');
+            addTd(fmtRp(x.amount), 'whitespace-nowrap px-4 py-3 font-semibold text-sk-text');
+            addTd(x.admin_fee != null ? fmtRp(x.admin_fee) : '-', 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary');
+            const tdSt = document.createElement('td'); tdSt.className = 'px-4 py-3';
+            const badge = document.createElement('span'); badge.className = statusBadgeClass(x.status); badge.textContent = statusLabel(x.status); tdSt.append(badge); tr.append(tdSt);
+            addTd(x.transfer_reference || x.rejection_reason || '-');
+            const tdAct = document.createElement('td'); tdAct.className = 'px-4 py-3';
+            const grp = document.createElement('div'); grp.className = 'flex min-w-[160px] flex-wrap gap-1.5';
+            const mk = (lbl, act, v) => {
+                const b = document.createElement('button'); b.type = 'button'; b.className = `sk-btn sk-btn-${v} px-2.5 py-1 text-xs`; b.textContent = lbl;
+                b.onclick = () => openAdminPayoutAction(act, x); return b;
+            };
+            if (x.status === 'requested') grp.append(mk('Approve', 'approve', 'secondary'), mk('Reject', 'reject', 'danger'));
+            else if (x.status === 'approved') grp.append(mk('Mark Paid', 'pay', 'primary'), mk('Reject', 'reject', 'danger'));
+            else grp.textContent = '-';
+            tdAct.append(grp); tr.append(tdAct);
+            return tr;
+        }));
+        renderPaginator('adminPayout', pg, loadAdminPayouts, false);
+        setAdminPayoutViewState('ready');
+    } catch (err) { setAdminPayoutViewState('error', err.message); }
+    finally { adminPayoutLoading = false; }
+}
+
+function openAdminPayoutAction(action, payout) {
+    activeAdminPayoutAction = { action, id: payout.id };
+    const labels = { approve: 'Setujui payout', pay: 'Tandai payout telah dibayar', reject: 'Tolak payout' };
+    document.getElementById('adminPayoutActionSummary').textContent = `${labels[action]} untuk ${payout.creator?.display_name || `Creator #${payout.creator_id}`} sebesar ${fmtRp(payout.amount)}?`;
+    document.getElementById('adminTransferReferenceField').hidden = action !== 'pay';
+    document.getElementById('adminRejectReasonField').hidden = action !== 'reject';
+    document.getElementById('adminTransferReference').required = action === 'pay';
+    document.getElementById('adminRejectReason').required = action === 'reject';
+    document.getElementById('adminTransferReference').value = '';
+    document.getElementById('adminRejectReason').value = '';
+    const confirm = document.getElementById('adminPayoutActionConfirm');
+    confirm.textContent = action === 'approve' ? 'Setujui Payout' : action === 'pay' ? 'Konfirmasi Dibayar' : 'Tolak Payout';
+    confirm.className = 'sk-btn px-4 py-2 text-sm ' + (action === 'reject' ? 'sk-btn-danger' : 'sk-btn-primary');
+    window.SupportkuUI?.openModal('adminPayoutActionModal');
+}
+
+async function submitAdminPayoutAction(e) {
+    e.preventDefault();
+    if (!activeAdminPayoutAction || adminPayoutActionSubmitting) return;
+    const { action, id } = activeAdminPayoutAction;
+    const payload = action === 'pay'
+        ? { transfer_reference: document.getElementById('adminTransferReference').value.trim() }
+        : action === 'reject' ? { reason: document.getElementById('adminRejectReason').value.trim() } : {};
+    adminPayoutActionSubmitting = true;
+    try {
+        const res = await api(`admin/payouts/${id}/${action}`, { method: 'POST', body: JSON.stringify(payload) });
+        window.SupportkuUI?.closeModal('adminPayoutActionModal');
+        activeAdminPayoutAction = null;
+        notify(res.message || 'Aksi payout berhasil.', 'success');
+        await loadAdminPayouts(adminPayoutPage);
+    } catch (err) { notify(err.message, 'error'); }
+    finally { adminPayoutActionSubmitting = false; }
+}
+
+// ==========================================
+// CUSTOMER SERVICE (USER & ADMIN)
+// ==========================================
+function renderChatMessages(container, messages, viewerRole) {
+    container.replaceChildren(...(messages || []).map((m) => {
+        const isMe = m.sender_role === viewerRole;
+        const row = document.createElement('div');
+        row.className = 'flex ' + (isMe ? 'justify-end' : 'justify-start');
+
+        const bubble = document.createElement('div');
+        bubble.className = 'max-w-[85%] rounded-2xl border px-3.5 py-2.5 text-sm shadow-sm ' + (
+            isMe
+                ? 'border-sk-red-bright/45 bg-gradient-to-br from-[#2B0C0E] to-[#1A0D0E] text-sk-text'
+                : 'border-sk-border bg-sk-card text-sk-text'
+        );
+
+        const sender = document.createElement('div');
+        sender.className = 'mb-1 flex items-center gap-2 text-[11px] font-semibold ' + (isMe ? 'text-[#FF8A93]' : 'text-sk-secondary');
+        sender.textContent = m.sender_name + (m.sender_role === 'admin' ? ' • CS' : '');
+        bubble.append(sender);
+
+        if (m.body) {
+            const p = document.createElement('p');
+            p.className = 'whitespace-pre-wrap break-words text-sm leading-relaxed';
+            p.textContent = m.body;
+            bubble.append(p);
+        }
+
+        const mediaEl = renderMediaBlock({
+            type: m.message_type,
+            video_url: m.video_url,
+            video_provider: m.video_provider,
+            video_embed_url: m.video_embed_url,
+            media: m.media,
+        });
+        if (mediaEl) bubble.append(mediaEl);
+
+        const meta = document.createElement('div');
+        meta.className = 'mt-1.5 flex items-center justify-end gap-2 text-[10px] text-sk-muted';
+        meta.append(document.createTextNode(fmtDateTime(m.created_at)));
+        if (isMe) {
+            const st = document.createElement('span');
+            st.className = m.read_at ? 'text-emerald-400' : 'text-sk-muted';
+            st.textContent = m.read_at ? '• Dibaca' : '• Terkirim';
+            meta.append(st);
+        }
+        bubble.append(meta);
+        row.append(bubble);
+        return row;
+    }));
+    container.scrollTop = container.scrollHeight;
+}
+
+async function loadCsTickets() {
+    try {
+        const res = await api('cs/tickets');
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const list = document.getElementById('csTicketList');
+        const empty = document.getElementById('csTicketEmpty');
+        if (!rows.length) { list.replaceChildren(); empty.hidden = false; return; }
+        empty.hidden = true;
+        list.replaceChildren(...rows.map((t) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'block w-full px-4 py-3 text-left transition hover:bg-sk-elevated/60 ' + (activeCsTicketId === t.id ? 'bg-sk-red/12 border-l-2 border-sk-red-bright' : '');
+            const top = document.createElement('div');
+            top.className = 'flex items-center justify-between gap-2';
+            const code = document.createElement('span'); code.className = 'font-mono text-[10px] text-sk-muted'; code.textContent = t.ticket_code;
+            const st = document.createElement('span'); st.className = statusBadgeClass(t.status); st.textContent = statusLabel(t.status);
+            top.append(code, st);
+            const subj = document.createElement('p'); subj.className = 'mt-1 truncate text-sm font-semibold text-sk-text'; subj.textContent = t.subject;
+            const sub = document.createElement('div'); sub.className = 'mt-1 flex items-center justify-between text-[11px] text-sk-muted';
+            sub.append(document.createTextNode(t.category || 'umum'), document.createTextNode(fmtDateTime(t.last_message_at)));
+            btn.append(top, subj, sub);
+            btn.onclick = () => openCsTicket(t.id);
+            return btn;
+        }));
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function openCsTicket(id) {
+    activeCsTicketId = id;
+    try {
+        const res = await api(`cs/tickets/${id}`);
+        document.getElementById('csThreadPlaceholder').hidden = true;
+        document.getElementById('csThreadWrap').hidden = false;
+        document.getElementById('csThreadCode').textContent = res.ticket.ticket_code;
+        document.getElementById('csThreadSubject').textContent = res.ticket.subject;
+        document.getElementById('csThreadCategory').textContent = res.ticket.category;
+        const st = document.getElementById('csThreadStatus');
+        st.className = statusBadgeClass(res.ticket.status);
+        st.textContent = statusLabel(res.ticket.status);
+        renderChatMessages(document.getElementById('csMessages'), res.messages, 'user');
+        loadCsTickets();
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function loadAdminCsTickets() {
+    if (!isAdmin) return;
+    try {
+        const status = document.getElementById('adminCsFilterStatus').value;
+        const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+        const res = await api('admin/cs/tickets' + qs);
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const list = document.getElementById('adminCsTicketList');
+        const empty = document.getElementById('adminCsTicketEmpty');
+        if (!rows.length) { list.replaceChildren(); empty.hidden = false; return; }
+        empty.hidden = true;
+        list.replaceChildren(...rows.map((t) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'block w-full px-4 py-3 text-left transition hover:bg-sk-elevated/60 ' + (activeAdminCsTicketId === t.id ? 'bg-sk-red/12 border-l-2 border-sk-red-bright' : '');
+            const top = document.createElement('div'); top.className = 'flex items-center justify-between gap-2';
+            const usr = document.createElement('span'); usr.className = 'text-[11px] font-medium text-[#FF8A93]'; usr.textContent = t.user?.name || `User #${t.user_id}`;
+            const st = document.createElement('span'); st.className = statusBadgeClass(t.status); st.textContent = statusLabel(t.status);
+            top.append(usr, st);
+            const subj = document.createElement('p'); subj.className = 'mt-1 truncate text-sm font-semibold text-sk-text'; subj.textContent = t.subject;
+            const sub = document.createElement('div'); sub.className = 'mt-1 flex items-center justify-between text-[11px] text-sk-muted';
+            sub.append(document.createTextNode(`${t.ticket_code} • ${t.category}`), document.createTextNode(fmtDateTime(t.last_message_at)));
+            btn.append(top, subj, sub);
+            btn.onclick = () => openAdminCsTicket(t.id);
+            return btn;
+        }));
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function openAdminCsTicket(id) {
+    activeAdminCsTicketId = id;
+    try {
+        const res = await api(`cs/tickets/${id}`);
+        document.getElementById('adminCsPlaceholder').hidden = true;
+        document.getElementById('adminCsThreadWrap').hidden = false;
+        document.getElementById('adminCsCode').textContent = res.ticket.ticket_code;
+        document.getElementById('adminCsUserEmail').textContent = res.ticket.user_email || '';
+        document.getElementById('adminCsSubject').textContent = res.ticket.subject;
+        document.getElementById('adminCsStatusSelect').value = res.ticket.status;
+        renderChatMessages(document.getElementById('adminCsMessages'), res.messages, 'admin');
+        loadAdminCsTickets();
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+// ==========================================
+// PROFILE & SETTINGS
+// ==========================================
+function populateProfileForm() {
+    if (!currentUser) return;
+    const display = creatorInfo?.display_name || currentUser.name || '';
+    document.getElementById('profileAvatar').textContent = display.charAt(0).toUpperCase() || '?';
+    document.getElementById('profileCardName').textContent = display;
+    document.getElementById('profileCardEmail').textContent = currentUser.email || '-';
+    document.getElementById('profileCardRole').textContent = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Administrator') : (hasCreator ? 'Kreator' : 'Pengguna');
+    document.getElementById('profileCardUsername').textContent = creatorInfo ? `@${creatorInfo.username}` : 'Tanpa profil kreator';
+    document.getElementById('profName').value = currentUser.name || '';
+    document.getElementById('profEmail').value = currentUser.email || '';
+    document.getElementById('profDisplayWrap').hidden = !hasCreator;
+    if (hasCreator && creatorInfo) {
+        document.getElementById('profDisplayName').value = creatorInfo.display_name || '';
+    }
+}
+
+function populateSettingsForm() {
+    const card = document.getElementById('settingsCreatorCard');
+    card.hidden = !hasCreator || !creatorInfo;
+    if (!hasCreator || !creatorInfo) return;
+    document.getElementById('setMinAmount').value = creatorInfo.min_amount;
+    document.getElementById('setMaxMsg').value = creatorInfo.max_message_length;
+    document.getElementById('setFeeBearer').value = creatorInfo.fee_bearer || 'creator';
+    document.getElementById('setTtsEnabled').checked = Boolean(creatorInfo.tts_enabled);
+}
+
+// ==========================================
+// SESSION & BOOTSTRAP
+// ==========================================
+function updatePayoutCalc() {
+    const amt = Math.max(0, Math.floor(Number(document.getElementById('payoutAmount').value || 0)));
+    document.getElementById('payoutCalcText').textContent = amt > 0
+        ? `Estimasi saldo terpotong: ${fmtRp(amt + payoutFee)} (termasuk biaya admin ${fmtRp(payoutFee)})` : '';
+}
+function resetPayoutIdempotency() { payoutIdemKey = null; payoutIdemPayload = null; }
+function createPayoutIdempotencyKey() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    return 'pay-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function enterDashboard(knownAuth = null) {
+    if (knownAuth) {
+        isAdmin = Boolean(knownAuth.is_admin);
+        hasCreator = Boolean(knownAuth.has_creator);
+        if (knownAuth.user) currentUser = knownAuth.user;
+    } else {
+        const user = await api('user');
+        currentUser = { id: user.id, name: user.name, email: user.email, is_admin: Boolean(user.is_admin) };
+        isAdmin = Boolean(user.is_admin);
+        hasCreator = sessionStorage.getItem(CREATOR_FLAG_KEY) !== '0';
+    }
+
+    if (isAdmin && !hasCreator) {
+        document.getElementById('authSection').hidden = true;
+        document.getElementById('noCreatorSection').hidden = true;
+        document.getElementById('appSection').hidden = false;
+        document.getElementById('headerActions').hidden = false;
+        document.getElementById('adminOnlyNotice').hidden = false;
+        updateNavbarProfile();
+        applyNavVisibility();
+        switchTab(['admin-cs', 'profile', 'settings'].includes(INITIAL_TAB) ? INITIAL_TAB : 'admin-payouts');
+        return;
+    }
+
+    if (!isAdmin && !hasCreator) {
+        document.getElementById('authSection').hidden = true;
+        document.getElementById('appSection').hidden = true;
+        document.getElementById('noCreatorSection').hidden = false;
+        document.getElementById('headerActions').hidden = false;
+        updateNavbarProfile();
+        applyNavVisibility();
+        return;
+    }
+
+    try { await loadMe(); }
+    catch (err) {
+        if (err.status === 403) {
+            hasCreator = false;
+            sessionStorage.setItem(CREATOR_FLAG_KEY, '0');
+            return enterDashboard({ is_admin: isAdmin, has_creator: false, user: currentUser });
+        }
+        throw err;
+    }
+
+    document.getElementById('authSection').hidden = true;
+    document.getElementById('noCreatorSection').hidden = true;
+    document.getElementById('appSection').hidden = false;
+    document.getElementById('headerActions').hidden = false;
+    updateNavbarProfile();
+    applyNavVisibility();
+    switchTab(INITIAL_TAB);
+    await Promise.all([loadDonations(), loadWallet(1), loadPayouts()]);
+    connectRealtime();
+}
+
+// ==========================================
+// EVENT BINDINGS
+// ==========================================
+document.getElementById('tabLoginBtn').onclick = () => {
+    document.getElementById('loginForm').hidden = false;
+    document.getElementById('registerForm').hidden = true;
+    document.getElementById('tabLoginBtn').className = 'sk-btn sk-btn-primary px-3 py-2 text-sm';
+    document.getElementById('tabRegisterBtn').className = 'sk-btn sk-btn-ghost px-3 py-2 text-sm';
+};
+document.getElementById('tabRegisterBtn').onclick = () => {
+    document.getElementById('loginForm').hidden = true;
+    document.getElementById('registerForm').hidden = false;
+    document.getElementById('tabRegisterBtn').className = 'sk-btn sk-btn-primary px-3 py-2 text-sm';
+    document.getElementById('tabLoginBtn').className = 'sk-btn sk-btn-ghost px-3 py-2 text-sm';
+};
+
+document.querySelectorAll('[data-sk-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.getAttribute('data-sk-tab'))));
+document.querySelectorAll('[data-sk-tab-jump]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.getAttribute('data-sk-tab-jump'))));
+
+document.getElementById('loginForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+        const data = await api('login', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+        token = data.token;
+        sessionStorage.setItem(TOKEN_KEY, token);
+        sessionStorage.setItem(CREATOR_FLAG_KEY, data.creator ? '1' : '0');
+        toast.hidden = true;
+        let userInfo = null;
+        if (!data.creator) {
+            const u = await api('user');
+            userInfo = { id: u.id, name: u.name, email: u.email, is_admin: Boolean(u.is_admin) };
+        }
+        await enterDashboard({ is_admin: Boolean(data.is_admin), has_creator: Boolean(data.creator), user: userInfo });
+    } catch (err) {
+        notify(err.message, 'error');
+        if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-login'); } catch (_) {} }
+    }
+};
+
+document.getElementById('registerForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+        const data = await api('register', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+        token = data.token;
+        sessionStorage.setItem(TOKEN_KEY, token);
+        sessionStorage.setItem(CREATOR_FLAG_KEY, '1');
+        notify('Registrasi berhasil!', 'success');
+        await enterDashboard({ is_admin: false, has_creator: true, user: null });
+    } catch (err) {
+        notify(err.message, 'error');
+        if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-register'); } catch (_) {} }
+    }
+};
+
+document.getElementById('logoutBtn').onclick = async () => {
+    try { await api('logout', { method: 'POST' }); } catch (_) {}
+    clearSession();
+    notify('Anda telah keluar.', 'info');
+};
+
+document.getElementById('applyDonationFiltersBtn').onclick = () => {
+    donationFilters = { status: document.getElementById('filterStatus').value, date: document.getElementById('filterDate').value };
+    loadDonations(1);
+};
+document.getElementById('resetDonationFiltersBtn').onclick = () => {
+    document.getElementById('filterStatus').value = '';
+    document.getElementById('filterDate').value = '';
+    donationFilters = { status: '', date: '' };
+    loadDonations(1);
+};
+document.getElementById('donationsRetryBtn').onclick = () => loadDonations(donationPage);
+document.getElementById('payoutRefreshBtn').onclick = () => loadPayouts(payoutPage);
+document.getElementById('payoutsRetryBtn').onclick = () => loadPayouts(payoutPage);
+document.getElementById('refreshBtn').onclick = () => Promise.all([loadDonations(), loadWallet(walletPage), loadPayouts()]);
+document.getElementById('overviewRefreshBtn').onclick = () => Promise.all([loadDonations(), loadWallet(1), loadPayouts()]);
+document.getElementById('walletRefreshBtn').onclick = () => loadWallet(walletPage, { notifySuccess: true });
+document.getElementById('walletRetryBtn').onclick = () => loadWallet(walletPage);
+document.getElementById('walletPrevBtn').onclick = () => walletPage > 1 && loadWallet(walletPage - 1);
+document.getElementById('walletNextBtn').onclick = () => walletPage < walletLastPage && loadWallet(walletPage + 1);
+document.getElementById('adminRefreshBtn').onclick = () => loadAdminPayouts(adminPayoutPage);
+document.getElementById('adminApplyFilterBtn').onclick = () => { adminPayoutFilter = document.getElementById('adminPayoutStatus').value; loadAdminPayouts(1); };
+document.getElementById('adminPayoutRetryBtn').onclick = () => loadAdminPayouts(adminPayoutPage);
+document.getElementById('adminPayoutActionForm').addEventListener('submit', submitAdminPayoutAction);
+
+document.getElementById('copyDonateBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(document.getElementById('donateUrl').value); notify('URL donasi disalin.', 'success'); }
+    catch (_) { notify('Gagal menyalin URL.', 'error'); }
+};
+document.getElementById('copyOverlayBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(document.getElementById('overlayUrl').value); notify('URL overlay disalin.', 'success'); }
+    catch (_) { notify('Gagal menyalin URL.', 'error'); }
+};
+document.getElementById('skipBtn').onclick = async () => {
+    try { await api('creator/overlay/skip', { method: 'POST' }); notify('Perintah skip dikirim.', 'success'); }
+    catch (err) { notify(err.message, 'error'); }
+};
+document.getElementById('regenBtn').onclick = async (e) => {
+    const btn = e.currentTarget;
+    if (!regenArmed) {
+        regenArmed = true; btn.textContent = 'Konfirmasi Ganti?';
+        regenTimeout = setTimeout(() => { regenArmed = false; btn.textContent = 'Ganti Token'; }, 5000);
+        return;
+    }
+    regenArmed = false; clearTimeout(regenTimeout); btn.disabled = true;
+    try {
+        const d = await api('creator/overlay/regenerate-token', { method: 'POST' });
+        document.getElementById('overlayUrl').value = d.overlay_url || '';
+        notify('Token overlay baru dibuat. Perbarui di OBS.', 'success');
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; btn.textContent = 'Ganti Token'; }
+};
+
+['payoutAmount', 'bankCode', 'accountNumber', 'accountHolder'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => { resetPayoutIdempotency(); if (id === 'payoutAmount') updatePayoutCalc(); });
+    el.addEventListener('change', () => { resetPayoutIdempotency(); if (id === 'payoutAmount') updatePayoutCalc(); });
+});
+document.getElementById('payoutForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (payoutSubmitting) return;
+    payoutSubmitting = true;
+    const fd = new FormData(e.currentTarget);
+    const payload = { bank_code: fd.get('bank_code'), account_number: fd.get('account_number'), account_holder: fd.get('account_holder'), amount: Number(fd.get('amount') || 0) };
+    const raw = JSON.stringify(payload);
+    if (!payoutIdemKey || payoutIdemPayload !== raw) { payoutIdemKey = createPayoutIdempotencyKey(); payoutIdemPayload = raw; }
+    try {
+        const res = await api('creator/payouts', { method: 'POST', headers: { 'Idempotency-Key': payoutIdemKey }, body: raw });
+        notify(res.message || 'Pengajuan payout berhasil.', 'success');
+        e.currentTarget.reset(); resetPayoutIdempotency(); updatePayoutCalc();
+        await Promise.all([loadWallet(1), loadPayouts(1)]);
+    } catch (err) { notify(err.message, 'error'); }
+    finally { payoutSubmitting = false; }
+};
+
+// CS Bindings
+document.getElementById('csRefreshBtn').onclick = loadCsTickets;
+document.getElementById('csNewTicketOpenBtn').onclick = () => window.SupportkuUI?.openModal('csNewTicketModal');
+document.getElementById('csNewType').onchange = (e) => {
+    const v = e.target.value;
+    document.getElementById('csNewVideoWrap').hidden = v !== 'video_link';
+    document.getElementById('csNewAudioWrap').hidden = !['voice_note', 'audio'].includes(v);
+};
+document.getElementById('csNewTicketForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('csNewSubmitBtn'); btn.disabled = true;
+    try {
+        const fd = new FormData(e.target);
+        const res = await api('cs/tickets', { method: 'POST', body: fd });
+        notify(res.message || 'Tiket dibuat.', 'success');
+        window.SupportkuUI?.closeModal('csNewTicketModal');
+        e.target.reset();
+        document.getElementById('csNewVideoWrap').hidden = true;
+        document.getElementById('csNewAudioWrap').hidden = true;
+        await loadCsTickets();
+        if (res.ticket?.id) await openCsTicket(res.ticket.id);
+    } catch (err) {
+        notify(err.message, 'error');
+        if (window.turnstile) { try { window.turnstile.reset('#turnstile-support-ticket'); } catch (_) {} }
+    } finally { btn.disabled = false; }
+};
+
+document.querySelectorAll('.cs-reply-tab').forEach((btn) => {
+    btn.onclick = () => {
+        csReplyType = btn.dataset.csReplyType;
+        document.querySelectorAll('.cs-reply-tab').forEach((b) => {
+            b.className = 'cs-reply-tab sk-btn px-2.5 py-1 text-xs ' + (b.dataset.csReplyType === csReplyType ? 'sk-btn-primary' : 'sk-btn-ghost');
+        });
+        document.getElementById('csReplyVideoWrap').hidden = csReplyType !== 'video_link';
+        document.getElementById('csReplyVnWrap').hidden = csReplyType !== 'voice_note';
+        document.getElementById('csReplyAudioWrap').hidden = csReplyType !== 'audio';
+    };
+});
+
+document.getElementById('csVnStartBtn').onclick = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        notify('Browser tidak mendukung rekaman suara langsung. Gunakan Unggah File.', 'warning'); return;
+    }
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        csRecorder = new MediaRecorder(stream);
+        csRecordChunks = []; csRecordSec = 0;
+        csRecorder.ondataavailable = (ev) => ev.data.size > 0 && csRecordChunks.push(ev.data);
+        csRecorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop()); clearInterval(csRecordTimer);
+            const mime = csRecorder.mimeType || 'audio/webm';
+            const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+            csVnFile = new File([new Blob(csRecordChunks, { type: mime })], `cs-voice-${Date.now()}.${ext}`, { type: mime });
+            csVnDuration = csRecordSec;
+            document.getElementById('csVnAudio').src = URL.createObjectURL(csVnFile);
+            document.getElementById('csVnMeta').textContent = `Voice Note • ${fmtDur(csVnDuration)} • ${fmtSize(csVnFile.size)}`;
+            document.getElementById('csVnPreviewWrap').hidden = false;
+            document.getElementById('csVnStartBtn').hidden = false;
+            document.getElementById('csVnStopBtn').hidden = true;
+            document.getElementById('csVnTimer').textContent = '';
+        };
+        csRecorder.start();
+        document.getElementById('csVnStartBtn').hidden = true;
+        document.getElementById('csVnStopBtn').hidden = false;
+        document.getElementById('csVnTimer').textContent = '00:00';
+        csRecordTimer = setInterval(() => {
+            csRecordSec += 1;
+            document.getElementById('csVnTimer').textContent = fmtDur(csRecordSec);
+            if (csRecordSec >= 180) document.getElementById('csVnStopBtn').click();
+        }, 1000);
+    } catch (_) { notify('Izin mikrofon ditolak.', 'error'); }
+};
+document.getElementById('csVnStopBtn').onclick = () => csRecorder?.state === 'recording' && csRecorder.stop();
+document.getElementById('csVnClearBtn').onclick = () => { csVnFile = null; csVnDuration = 0; document.getElementById('csVnPreviewWrap').hidden = true; };
+document.getElementById('csVnFile').onchange = (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    csVnFile = f; csVnDuration = 0;
+    document.getElementById('csVnAudio').src = URL.createObjectURL(f);
+    document.getElementById('csVnMeta').textContent = `${f.name} • ${fmtSize(f.size)}`;
+    document.getElementById('csVnPreviewWrap').hidden = false;
+};
+document.getElementById('csReplyAudioFile').onchange = (e) => {
+    const f = e.target.files?.[0];
+    document.getElementById('csReplyAudioPreviewWrap').hidden = !f;
+    if (!f) return;
+    document.getElementById('csReplyAudioMeta').textContent = `${f.name} • ${fmtSize(f.size)}`;
+    document.getElementById('csReplyAudioPlayer').src = URL.createObjectURL(f);
+};
+
+document.getElementById('csReplyForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (!activeCsTicketId) return;
+    const btn = document.getElementById('csReplySubmitBtn'); btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('message_type', csReplyType);
+        const body = document.getElementById('csReplyBody').value.trim();
+        if (body) fd.append('body', body);
+        if (csReplyType === 'video_link') fd.append('video_url', document.getElementById('csReplyVideoUrl').value.trim());
+        if (csReplyType === 'voice_note') {
+            if (!csVnFile) throw new Error('Rekam atau pilih file voice note terlebih dahulu.');
+            fd.append('audio_file', csVnFile, csVnFile.name);
+            if (csVnDuration > 0) fd.append('duration_seconds', String(csVnDuration));
+        }
+        if (csReplyType === 'audio') {
+            const f = document.getElementById('csReplyAudioFile').files?.[0];
+            if (!f) throw new Error('Pilih file audio/musik terlebih dahulu.');
+            fd.append('audio_file', f, f.name);
+        }
+        await api(`cs/tickets/${activeCsTicketId}/messages`, { method: 'POST', body: fd });
+        document.getElementById('csReplyBody').value = '';
+        document.getElementById('csReplyVideoUrl').value = '';
+        document.getElementById('csReplyAudioFile').value = '';
+        document.getElementById('csReplyAudioPreviewWrap').hidden = true;
+        csVnFile = null; csVnDuration = 0; document.getElementById('csVnPreviewWrap').hidden = true;
+        await openCsTicket(activeCsTicketId);
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; }
+};
+
+// Admin CS bindings
+document.getElementById('adminCsRefreshBtn').onclick = loadAdminCsTickets;
+document.getElementById('adminCsFilterStatus').onchange = loadAdminCsTickets;
+document.getElementById('adminCsSaveStatusBtn').onclick = async () => {
+    if (!activeAdminCsTicketId) return;
+    try {
+        const status = document.getElementById('adminCsStatusSelect').value;
+        const res = await api(`admin/cs/tickets/${activeAdminCsTicketId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+        notify(res.message || 'Status diperbarui.', 'success');
+        loadAdminCsTickets();
+    } catch (err) { notify(err.message, 'error'); }
+};
+document.getElementById('adminCsReplyType').onchange = (e) => {
+    const v = e.target.value;
+    document.getElementById('adminCsReplyVideo').hidden = v !== 'video_link';
+    document.getElementById('adminCsReplyFile').hidden = v !== 'audio';
+};
+document.getElementById('adminCsReplyForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (!activeAdminCsTicketId) return;
+    const type = document.getElementById('adminCsReplyType').value;
+    const fd = new FormData();
+    fd.append('message_type', type);
+    const body = document.getElementById('adminCsReplyBody').value.trim();
+    if (body) fd.append('body', body);
+    if (type === 'video_link') fd.append('video_url', document.getElementById('adminCsReplyVideo').value.trim());
+    if (type === 'audio') {
+        const f = document.getElementById('adminCsReplyFile').files?.[0];
+        if (!f) { notify('Pilih file audio terlebih dahulu.', 'error'); return; }
+        fd.append('audio_file', f, f.name);
+    }
+    try {
+        await api(`cs/tickets/${activeAdminCsTicketId}/messages`, { method: 'POST', body: fd });
+        document.getElementById('adminCsReplyBody').value = '';
+        document.getElementById('adminCsReplyVideo').value = '';
+        document.getElementById('adminCsReplyFile').value = '';
+        await openAdminCsTicket(activeAdminCsTicketId);
+    } catch (err) { notify(err.message, 'error'); }
+};
+
+// Profile & Settings bindings
+document.getElementById('profileForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+        const payload = { name: document.getElementById('profName').value.trim() };
+        if (hasCreator) payload.display_name = document.getElementById('profDisplayName').value.trim();
+        const res = await api('creator/profile', { method: 'PATCH', body: JSON.stringify(payload) });
+        if (res.user) currentUser = res.user;
+        if (res.creator) creatorInfo = res.creator;
+        updateNavbarProfile();
+        populateProfileForm();
+        notify(res.message || 'Profil disimpan.', 'success');
+    } catch (err) { notify(err.message, 'error'); }
+};
+
+document.getElementById('settingsForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+        const payload = {
+            min_amount: Number(document.getElementById('setMinAmount').value),
+            max_message_length: Number(document.getElementById('setMaxMsg').value),
+            fee_bearer: document.getElementById('setFeeBearer').value,
+            tts_enabled: document.getElementById('setTtsEnabled').checked,
+        };
+        const res = await api('creator/settings', { method: 'PATCH', body: JSON.stringify(payload) });
+        if (res.creator) creatorInfo = res.creator;
+        notify(res.message || 'Pengaturan disimpan.', 'success');
+    } catch (err) { notify(err.message, 'error'); }
+};
+
+document.getElementById('changePasswordForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+        const payload = Object.fromEntries(new FormData(e.target));
+        const res = await api('creator/password', { method: 'PATCH', body: JSON.stringify(payload) });
+        e.target.reset();
+        notify(res.message || 'Password berhasil diubah.', 'success');
+    } catch (err) { notify(err.message, 'error'); }
+};
+
+if (token) {
+    enterDashboard().catch(() => clearSession());
+}
+</script>

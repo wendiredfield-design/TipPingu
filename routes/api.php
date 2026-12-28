@@ -6,6 +6,8 @@ use App\Http\Controllers\AdminPayoutController;
 use App\Http\Controllers\CreatorController;
 use App\Http\Controllers\DonationController;
 use App\Http\Controllers\OverlayController;
+use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\SupportController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +29,8 @@ Route::post('webhooks/midtrans', [DonationController::class, 'webhook'])->middle
 // Auth endpoints
 Route::post('register', [CreatorController::class, 'register'])->middleware('throttle:5,1,auth_register');
 Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:5,1,auth_login');
+Route::post('forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1,auth_forgot_password');
+Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1,auth_reset_password');
 
 // Overlay capability-URL endpoints (OBS / TikTok LIVE Studio)
 Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
@@ -45,11 +49,28 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::get('me', 'me')->middleware(CheckAbilities::class.':creator:read');
         Route::get('donations', 'donations')->middleware(CheckAbilities::class.':creator:read');
         Route::get('wallet', 'wallet')->middleware(CheckAbilities::class.':creator:read');
+        Route::patch('profile', 'updateProfile')->middleware(CheckAbilities::class.':creator:read');
+        Route::patch('settings', 'updateSettings')->middleware(CheckAbilities::class.':creator:read');
+        Route::patch('password', 'updatePassword')->middleware([CheckAbilities::class.':creator:read', 'throttle:5,1,password_change']);
         Route::get('payouts', 'payouts')->middleware(CheckAbilities::class.':creator:payout');
         Route::post('payouts', 'requestPayout')->middleware([CheckAbilities::class.':creator:payout', 'throttle:5,1,payout_create']);
         Route::post('overlay/skip', 'skip')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/replay/{id}', 'replay')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/regenerate-token', 'regenerate')->middleware(CheckAbilities::class.':creator:overlay');
+    });
+
+    // Customer Service (CS) multimedia tickets & chat
+    Route::prefix('cs')->controller(SupportController::class)->group(function (): void {
+        Route::get('tickets', 'index');
+        Route::post('tickets', 'store')->middleware('throttle:10,1,cs_ticket_create');
+        Route::get('tickets/{id}', 'show')->whereNumber('id');
+        Route::post('tickets/{id}/messages', 'reply')->whereNumber('id')->middleware('throttle:20,1,cs_ticket_reply');
+    });
+
+    // Admin Customer Service endpoints
+    Route::prefix('admin/cs')->controller(SupportController::class)->group(function (): void {
+        Route::get('tickets', 'adminIndex');
+        Route::patch('tickets/{id}/status', 'adminUpdateStatus')->whereNumber('id');
     });
 
     // Admin payout approval endpoints

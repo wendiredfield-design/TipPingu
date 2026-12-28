@@ -5,11 +5,12 @@
 
 @php
     $variants = [
-        'primary' => 'border-sk-magenta/40 bg-sk-magenta/12 text-[#FF8FF0]',
-        'violet' => 'border-sk-violet/40 bg-sk-purple/15 text-sk-violet',
-        'pending' => 'border-sk-pending/40 bg-sk-pending/12 text-[#FAD27B]',
-        'liability' => 'border-sk-pending/45 bg-[#261D12] text-[#FAD27B]',
-        'danger' => 'border-sk-danger/40 bg-sk-danger/12 text-[#FF9CB0]',
+        'primary' => 'border-sk-red-bright/45 bg-sk-red/18 text-[#FF8A93]',
+        'red' => 'border-sk-red-bright/45 bg-sk-red/18 text-[#FF8A93]',
+        'success' => 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300',
+        'pending' => 'border-sk-pending/40 bg-sk-pending/12 text-[#FDE047]',
+        'liability' => 'border-sk-pending/45 bg-[#241E0A] text-[#FDE047]',
+        'danger' => 'border-sk-danger/50 bg-sk-red/20 text-[#FF8A93]',
         'neutral' => 'border-sk-border bg-sk-elevated text-sk-secondary',
     ];
 

@@ -7,17 +7,17 @@
 
 @php
     $accentClasses = match ($variant) {
-        'primary' => 'border-sk-violet/35 bg-gradient-to-br from-sk-card via-sk-card to-[#24132C]',
-        'magenta' => 'border-sk-magenta/35 bg-gradient-to-br from-sk-card via-sk-card to-[#29112A]',
-        'liability' => 'border-sk-pending/35 bg-gradient-to-br from-sk-card via-sk-card to-[#241C14]',
+        'primary', 'red' => 'border-sk-red-bright/40 bg-gradient-to-br from-sk-card via-sk-card to-[#280B0D]',
+        'success' => 'border-emerald-500/35 bg-gradient-to-br from-sk-card via-sk-card to-[#0D2116]',
+        'liability' => 'border-sk-pending/35 bg-gradient-to-br from-sk-card via-sk-card to-[#231D0B]',
         default => 'border-sk-border bg-sk-card',
     };
 
     $valueClasses = match ($variant) {
-        'primary' => 'text-sk-violet',
-        'magenta' => 'text-[#FF6BE9]',
-        'liability' => 'text-[#F8C868]',
-        default => 'text-white',
+        'primary', 'red' => 'text-[#FF6B77]',
+        'success' => 'text-emerald-400',
+        'liability' => 'text-[#FDE047]',
+        default => 'text-sk-text',
     };
 @endphp
 

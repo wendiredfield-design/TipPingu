@@ -4,7 +4,7 @@
 ])
 
 <div {{ $attributes->merge(['class' => 'flex flex-col items-center justify-center rounded-2xl border border-dashed border-sk-border bg-sk-card/60 px-6 py-10 text-center']) }}>
-    <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-sk-border bg-sk-elevated text-sk-violet" aria-hidden="true">
+    <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-sk-border bg-sk-elevated text-sk-red-bright" aria-hidden="true">
         @isset($icon)
             {{ $icon }}
         @else
@@ -13,7 +13,7 @@
             </svg>
         @endisset
     </div>
-    <h3 class="text-sm font-semibold text-white">{{ $title }}</h3>
+    <h3 class="text-sm font-semibold text-sk-text">{{ $title }}</h3>
     <p class="mt-1 max-w-sm text-xs leading-relaxed text-sk-secondary">{{ $description }}</p>
 
     @if (! $slot->isEmpty())

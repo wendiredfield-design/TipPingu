@@ -13,17 +13,17 @@
     class="fixed inset-0 z-50 flex items-center justify-center p-4"
 >
     <div
-        class="fixed inset-0 bg-black/75 backdrop-blur-xs"
+        class="fixed inset-0 bg-black/80 backdrop-blur-xs"
         aria-hidden="true"
         data-sk-modal-close
     ></div>
 
     <div class="relative z-10 w-full {{ $maxWidth }} rounded-2xl border border-sk-border-strong bg-sk-card p-6 shadow-2xl">
         <div class="flex items-start justify-between gap-4 border-b border-sk-border pb-4">
-            <h2 id="{{ $id }}-title" class="text-base font-semibold text-white">{{ $title }}</h2>
+            <h2 id="{{ $id }}-title" class="text-base font-semibold text-sk-text">{{ $title }}</h2>
             <button
                 type="button"
-                class="sk-btn sk-btn-ghost -mr-2 -mt-1 p-1.5 text-sk-secondary hover:text-white"
+                class="sk-btn sk-btn-ghost -mr-2 -mt-1 p-1.5 text-sk-secondary hover:text-sk-text"
                 aria-label="Tutup dialog"
                 data-sk-modal-close
             >

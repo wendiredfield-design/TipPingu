@@ -33,7 +33,8 @@ class DonationController
     public function store(StoreDonationRequest $request, CreateDonation $action): JsonResponse
     {
         $idempotencyKey = $this->extractIdempotencyKey($request);
-        $d = $action->handle($request->validated(), $idempotencyKey);
+        $audioFile = $request->hasFile('audio_file') ? $request->file('audio_file') : null;
+        $d = $action->handle($request->validated(), $idempotencyKey, $audioFile);
 
         return response()->json([
             'order_id' => $d->order_id,
@@ -43,6 +44,7 @@ class DonationController
             'fee_amount' => (string) $d->fee_amount,
             'net_amount' => (string) $d->net_amount,
             'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
+            'media' => $d->formattedMedia(60),
             'payment_url_or_qr' => $d->payment_url_or_qr,
             'expires_at' => $d->expires_at?->toIso8601String(),
         ], 201);

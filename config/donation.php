@@ -25,6 +25,8 @@ return [
     'min_payout' => (int) env('PAYOUT_MIN_AMOUNT', 50_000),
     'payout_admin_fee' => (string) env('PAYOUT_ADMIN_FEE', '2500.00'),
     'token_ttl_hours' => (int) env('SANCTUM_TOKEN_TTL_HOURS', 24),
+    'media_max_kb' => (int) env('MEDIA_MAX_UPLOAD_KB', 10240),
+    'media_disk' => (string) env('MEDIA_STORAGE_DISK', 'local'),
     'banks' => [
         'bca' => 'BCA',
         'bni' => 'BNI',

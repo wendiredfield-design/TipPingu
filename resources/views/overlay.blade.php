@@ -3,19 +3,19 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Overlay Donasi</title>
+    <title>Overlay Donasi — Supportku</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         html, body { background: transparent !important; margin: 0; overflow: hidden; }
         #box {
             margin: 24px auto;
             max-width: 680px;
-            padding: 20px 26px;
+            padding: 22px 28px;
             border-radius: 18px;
-            background: rgba(20, 17, 36, 0.92);
-            border: 1px solid rgba(129, 140, 248, 0.4);
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-            color: #fff;
+            background: linear-gradient(160deg, rgba(21, 21, 21, 0.96) 0%, rgba(8, 8, 8, 0.96) 100%);
+            border: 1px solid rgba(227, 38, 54, 0.65);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 36px -10px rgba(181, 18, 27, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            color: #F5F5F5;
             text-align: center;
             opacity: 0;
             transform: translateY(-28px) scale(0.97);
@@ -23,21 +23,47 @@
             overflow-wrap: anywhere;
         }
         #box.on { opacity: 1; transform: translateY(0) scale(1); }
-        #headline { font-size: clamp(22px, 3.6vw, 34px); font-weight: 800; color: #ffd166; }
-        #message { margin-top: 8px; font-size: clamp(16px, 2.5vw, 24px); color: #f8fafc; }
+        #accentBar {
+            height: 3px;
+            width: 84px;
+            margin: 0 auto 12px;
+            border-radius: 9999px;
+            background: linear-gradient(90deg, #B5121B, #E32636, #B5121B);
+            box-shadow: 0 0 14px rgba(227, 38, 54, 0.8);
+        }
+        #headline { font-size: clamp(22px, 3.6vw, 34px); font-weight: 800; color: #F5F5F5; }
+        #headline .amt { color: #E32636; }
+        #message { margin-top: 8px; font-size: clamp(16px, 2.5vw, 24px); color: #E5E5E5; }
+        #mediaTag {
+            display: inline-block;
+            margin-top: 10px;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #FF8A93;
+            background: rgba(181, 18, 27, 0.25);
+            border: 1px solid rgba(227, 38, 54, 0.5);
+        }
     </style>
 </head>
 <body>
 <div id="box" role="status" aria-live="polite">
+    <div id="accentBar"></div>
     <div id="headline"></div>
     <div id="message"></div>
+    <div id="mediaTag" hidden></div>
 </div>
+<audio id="mediaPlayer" hidden></audio>
 <script type="module">
 const token = @json($creator->overlay_token);
 const api = `/api/overlay/${encodeURIComponent(token)}`;
 const box = document.getElementById('box');
 const headline = document.getElementById('headline');
 const message = document.getElementById('message');
+const mediaTag = document.getElementById('mediaTag');
+const mediaPlayer = document.getElementById('mediaPlayer');
 
 const queue = [];
 const done = new Map();
@@ -82,24 +108,57 @@ function chime() {
 function next() {
     if (current || !queue.length) return;
     const alert = (current = queue.shift());
-    headline.textContent = `${alert.name} • Rp${Number(alert.amount || 0).toLocaleString('id-ID')}`;
+
+    headline.replaceChildren();
+    headline.append(document.createTextNode(`${alert.name} • `));
+    const amtSpan = document.createElement('span');
+    amtSpan.className = 'amt';
+    amtSpan.textContent = `Rp${Number(alert.amount || 0).toLocaleString('id-ID')}`;
+    headline.append(amtSpan);
+
     message.textContent = alert.message || '';
+
+    const mediaType = alert.media_type || 'text';
+    if (mediaType === 'video_link' && alert.video_url) {
+        mediaTag.hidden = false;
+        const label = alert.video_provider ? alert.video_provider.toUpperCase() : 'VIDEO';
+        mediaTag.textContent = `Lampiran ${label}`;
+    } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
+        mediaTag.hidden = false;
+        mediaTag.textContent = mediaType === 'voice_note'
+            ? 'Voice Note'
+            : `Audio: ${alert.media.original_name || 'Musik'}`;
+    } else {
+        mediaTag.hidden = true;
+    }
+
     box.classList.add('on');
     ack(alert.id, 'playing');
     chime();
 
-    let spoken = !(alert.tts && window.speechSynthesis);
+    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url);
+    let spoken = hasAudioMedia || !(alert.tts && window.speechSynthesis);
+    let mediaDone = !hasAudioMedia;
     let waited = false;
+
     const finish = () => {
-        if (spoken && waited && current === alert) end(true);
+        if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
     alert.timers = [
         setTimeout(() => { waited = true; finish(); }, 7000),
-        setTimeout(() => current === alert && end(true), 30000),
+        setTimeout(() => current === alert && end(true), 45000),
     ];
 
-    if (!spoken) {
+    if (hasAudioMedia) {
+        mediaPlayer.src = alert.media.url;
+        mediaPlayer.onended = () => { mediaDone = true; finish(); };
+        mediaPlayer.onerror = () => { mediaDone = true; finish(); };
+        setTimeout(() => {
+            if (current !== alert) return;
+            mediaPlayer.play().catch(() => { mediaDone = true; finish(); });
+        }, 750);
+    } else if (!spoken) {
         const u = new SpeechSynthesisUtterance(`${alert.name} memberi ${alert.amount} rupiah. ${alert.message || ''}`);
         u.lang = 'id-ID';
         u.onend = u.onerror = () => { spoken = true; finish(); };
@@ -113,6 +172,10 @@ function end(played) {
     current = null;
     alert.timers.forEach(clearTimeout);
     try { window.speechSynthesis?.cancel(); } catch (_) {}
+    try {
+        mediaPlayer.pause();
+        mediaPlayer.removeAttribute('src');
+    } catch (_) {}
     box.classList.remove('on');
     done.set(alert.id, Date.now());
     if (played) ack(alert.id, 'played');

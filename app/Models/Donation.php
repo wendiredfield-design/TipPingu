@@ -25,6 +25,11 @@ class Donation extends Model
         'gross_amount',
         'fee_bearer',
         'message',
+        'media_type',
+        'video_url',
+        'video_provider',
+        'video_embed_url',
+        'media_asset_id',
         'payment_url_or_qr',
         'expires_at',
     ];
@@ -59,5 +64,23 @@ class Donation extends Model
     public function refunds(): HasMany
     {
         return $this->hasMany(DonationRefund::class);
+    }
+
+    public function mediaAsset(): BelongsTo
+    {
+        return $this->belongsTo(MediaAsset::class);
+    }
+
+    public function formattedMedia(int $ttlMinutes = 60): array
+    {
+        $mediaType = $this->media_type ?: 'text';
+
+        return [
+            'type' => $mediaType,
+            'video_url' => $this->video_url,
+            'video_provider' => $this->video_provider,
+            'video_embed_url' => $this->video_embed_url,
+            'audio' => $this->mediaAsset?->toPublicArray($ttlMinutes),
+        ];
     }
 }

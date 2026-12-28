@@ -1,6 +1,6 @@
 @props([
     'title' => 'Supportku',
-    'description' => 'Platform dukungan kreator berbasis QRIS dengan notifikasi realtime dan keamanan ledger append-only.',
+    'description' => 'Platform dukungan kreator berbasis QRIS dengan notifikasi realtime, multimedia, dan keamanan ledger append-only.',
 ])
 
 <!doctype html>
@@ -16,7 +16,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('head')
 </head>
-<body class="sk-ambient min-h-screen text-white antialiased">
+<body class="sk-ambient min-h-screen text-sk-text antialiased">
     {{ $slot }}
 
     <x-toast />

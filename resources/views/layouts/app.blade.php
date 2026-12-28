@@ -18,7 +18,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('head')
 </head>
-<body class="sk-ambient min-h-screen text-white antialiased">
+<body class="sk-ambient min-h-screen text-sk-text antialiased">
     <div class="flex min-h-screen">
         <!-- Desktop sidebar -->
         <aside class="hidden w-64 shrink-0 border-r border-sk-border bg-sk-sidebar lg:block">
@@ -30,7 +30,7 @@
         <!-- Mobile drawer backdrop -->
         <div
             id="sk-drawer-backdrop"
-            class="fixed inset-0 z-40 hidden bg-black/70 backdrop-blur-xs lg:hidden"
+            class="fixed inset-0 z-40 hidden bg-black/75 backdrop-blur-xs lg:hidden"
             aria-hidden="true"
             data-sk-drawer-close
         ></div>
@@ -47,7 +47,7 @@
                 <div class="flex items-center justify-end border-b border-sk-border px-4 py-3">
                     <button
                         type="button"
-                        class="sk-btn sk-btn-ghost p-2 text-sk-secondary hover:text-white"
+                        class="sk-btn sk-btn-ghost p-2 text-sk-secondary hover:text-sk-text"
                         aria-label="Tutup menu navigasi"
                         data-sk-drawer-close
                     >
@@ -70,13 +70,13 @@
 
             <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
                 @if (session('status'))
-                    <div role="status" class="mb-5 rounded-xl border border-sk-violet/35 bg-sk-purple/15 px-4 py-3 text-sm text-white">
+                    <div role="status" class="mb-5 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-4 py-3 text-sm text-emerald-300">
                         {{ session('status') }}
                     </div>
                 @endif
 
                 @if (session('error'))
-                    <div role="alert" class="mb-5 rounded-xl border border-sk-danger/40 bg-sk-danger/12 px-4 py-3 text-sm text-[#FF9CB0]">
+                    <div role="alert" class="mb-5 rounded-xl border border-sk-danger/45 bg-sk-red/18 px-4 py-3 text-sm text-[#FF8A93]">
                         {{ session('error') }}
                     </div>
                 @endif
@@ -147,9 +147,10 @@
                 const el = document.createElement('div');
                 el.setAttribute('role', variant === 'danger' ? 'alert' : 'status');
                 const styles = {
-                    primary: 'border-[#B77BFF]/40 bg-[#1E182B] text-white',
-                    pending: 'border-[#F5B841]/40 bg-[#211A13] text-[#FAD27B]',
-                    danger: 'border-[#F2647A]/45 bg-[#24131B] text-[#FF9CB0]',
+                    primary: 'border-[#E32636]/45 bg-[#1B1212] text-[#F5F5F5]',
+                    success: 'border-emerald-500/40 bg-[#0D1E14] text-emerald-300',
+                    pending: 'border-[#EAB308]/40 bg-[#211C0A] text-[#FDE047]',
+                    danger: 'border-[#E32636]/55 bg-[#260D0F] text-[#FF8A93]',
                 };
                 el.className = 'pointer-events-auto rounded-xl border px-4 py-3 text-sm font-medium shadow-xl transition-opacity duration-200 ' + (styles[variant] || styles.primary);
                 el.textContent = String(message ?? '');

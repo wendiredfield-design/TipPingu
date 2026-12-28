@@ -9,6 +9,7 @@ use App\Events\OverlayControlSkip;
 use App\Http\Requests\StorePayoutRequest;
 use App\Models\Creator;
 use App\Models\User;
+use App\Rules\TurnstileRule;
 use App\Services\Payout\PayoutService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
@@ -35,6 +37,7 @@ class CreatorController
             'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9_]+$/', 'unique:creators,username'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+            'cf-turnstile-response' => [new TurnstileRule($request->ip(), 'register')],
         ]);
 
         [$user, $creator] = DB::transaction(function () use ($data): array {
@@ -66,10 +69,28 @@ class CreatorController
         $data = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
+            'cf-turnstile-response' => [new TurnstileRule($request->ip(), 'login')],
         ]);
 
-        $user = User::where('email', strtolower(trim($data['email'])))->first();
-        abort_unless($user && Hash::check($data['password'], $user->password), 401, 'Email atau password salah.');
+        $email = strtolower(trim($data['email']));
+        $throttleKey = 'login-fail:'.sha1($email.'|'.($request->ip() ?? 'unknown'));
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            return response()->json([
+                'message' => "Terlalu banyak percobaan login gagal. Coba lagi dalam {$seconds} detik.",
+            ], 429)->header('Retry-After', (string) $seconds);
+        }
+
+        $user = User::where('email', $email)->first();
+        if (! $user || ! Hash::check($data['password'], $user->password)) {
+            RateLimiter::hit($throttleKey, 60);
+
+            abort(401, 'Email atau password salah.');
+        }
+
+        RateLimiter::clear($throttleKey);
 
         $token = $this->issueToken($user);
 
@@ -116,6 +137,7 @@ class CreatorController
         $creator = $this->requireCreator($request);
 
         $page = $creator->donations()
+            ->with('mediaAsset')
             ->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($f['date'] ?? null, function ($q, $d): void {
                 $day = Carbon::parse($d, config('app.timezone'));
@@ -123,6 +145,13 @@ class CreatorController
             })
             ->latest('id')
             ->paginate(30);
+
+        $page->through(function ($d) {
+            $arr = $d->toArray();
+            $arr['media'] = $d->formattedMedia(60);
+
+            return $arr;
+        });
 
         $paidTotal = (string) ($creator->donations()->where('status', 'paid')->sum('net_amount') ?? '0');
         $paidCount = $creator->donations()->where('status', 'paid')->count();
@@ -240,6 +269,96 @@ class CreatorController
         return response()->json([
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
         ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $creator = $user->creator;
+
+        $rules = [
+            'name' => ['required', 'string', 'min:2', 'max:60'],
+        ];
+        if ($creator) {
+            $rules['display_name'] = ['required', 'string', 'min:2', 'max:60'];
+        }
+
+        $data = $request->validate($rules);
+
+        DB::transaction(function () use ($user, $creator, $data): void {
+            $user->update(['name' => trim($data['name'])]);
+            if ($creator && isset($data['display_name'])) {
+                $creator->update(['display_name' => trim($data['display_name'])]);
+            }
+        });
+
+        return response()->json([
+            'message' => 'Profil berhasil diperbarui.',
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->fresh()->name,
+                'email' => $user->email,
+                'is_admin' => (bool) $user->is_admin,
+            ],
+            'creator' => $creator ? $this->formatCreator($creator->fresh()) : null,
+        ]);
+    }
+
+    public function updateSettings(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $minGlobal = (int) config('donation.min_amount_global', 1000);
+        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+
+        $data = $request->validate([
+            'min_amount' => ['required', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'max_message_length' => ['required', 'integer', 'min:20', 'max:500'],
+            'tts_enabled' => ['required', 'boolean'],
+            'fee_bearer' => ['required', 'in:creator,donor'],
+        ]);
+
+        $creator->update([
+            'min_amount' => $data['min_amount'],
+            'max_message_length' => $data['max_message_length'],
+            'tts_enabled' => (bool) $data['tts_enabled'],
+            'fee_bearer' => $data['fee_bearer'],
+        ]);
+
+        return response()->json([
+            'message' => 'Pengaturan halaman donasi berhasil disimpan.',
+            'creator' => $this->formatCreator($creator->fresh()),
+        ]);
+    }
+
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+        ]);
+
+        $user = $request->user();
+        if (! Hash::check($data['current_password'], $user->password)) {
+            return response()->json([
+                'message' => 'Password saat ini tidak sesuai.',
+                'errors' => ['current_password' => ['Password saat ini tidak sesuai.']],
+            ], 422);
+        }
+
+        $user->forceFill([
+            'password' => $data['password'],
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        // Revoke other tokens while keeping current session token valid
+        $currentId = $user->currentAccessToken()?->id;
+        $user->tokens()
+            ->when($currentId, fn ($q) => $q->where('id', '!=', $currentId))
+            ->delete();
+
+        return response()->json([
+            'message' => 'Password berhasil diperbarui. Sesi perangkat lain telah dikeluarkan.',
+        ]);
     }
 
     private function issueToken(User $user): string

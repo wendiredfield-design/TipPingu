@@ -17,7 +17,7 @@ class OverlayController
         $items = $this->creator($token)->overlayQueues()
             ->whereIn('state', ['queued', 'playing'])
             ->whereHas('donation.creator')
-            ->with('donation.creator')
+            ->with(['donation.creator', 'donation.mediaAsset'])
             ->oldest('id')
             ->limit(20)
             ->get()

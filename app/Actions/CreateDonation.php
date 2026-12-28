@@ -7,15 +7,23 @@ namespace App\Actions;
 use App\Models\BlockedWord;
 use App\Models\Creator;
 use App\Models\Donation;
+use App\Models\MediaAsset;
+use App\Services\Media\MediaUploadService;
+use App\Services\Media\VideoLinkService;
 use App\Services\Payment\PaymentGateway;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class CreateDonation
 {
-    public function __construct(private PaymentGateway $gateway) {}
+    public function __construct(
+        private PaymentGateway $gateway,
+        private VideoLinkService $videoLinks,
+        private MediaUploadService $mediaUploads,
+    ) {}
 
-    public function handle(array $data, ?string $idempotencyKey = null): Donation
+    public function handle(array $data, ?string $idempotencyKey = null, ?UploadedFile $audioFile = null): Donation
     {
         $creator = Creator::where('username', $data['username'])->firstOrFail();
         $requested = (int) $data['amount'];
@@ -29,9 +37,9 @@ class CreateDonation
             throw new \RuntimeException('Konfigurasi QRIS_MDR_RATE tidak valid.');
         }
 
-        $execute = function () use ($creator, $data, $requested, $mdrRate, $idempotencyKey): Donation {
+        $execute = function () use ($creator, $data, $requested, $mdrRate, $idempotencyKey, $audioFile): Donation {
             if ($idempotencyKey !== null) {
-                $existing = Donation::where('idempotency_key', $idempotencyKey)->first();
+                $existing = Donation::with('mediaAsset')->where('idempotency_key', $idempotencyKey)->first();
                 if ($existing) {
                     if ($existing->creator_id !== $creator->id || bccomp((string) $existing->requested_amount, (string) $requested, 2) !== 0) {
                         abort(409, 'Idempotency-Key sudah digunakan untuk transaksi lain.');
@@ -39,6 +47,40 @@ class CreateDonation
 
                     return $existing;
                 }
+            }
+
+            $mediaType = (string) ($data['media_type'] ?? 'text');
+            if (! in_array($mediaType, ['text', 'video_link', 'voice_note', 'audio'], true)) {
+                $mediaType = 'text';
+            }
+
+            $videoInfo = null;
+            if ($mediaType === 'video_link' && ! empty($data['video_url'])) {
+                try {
+                    $videoInfo = $this->videoLinks->parse((string) $data['video_url']);
+                } catch (\InvalidArgumentException $e) {
+                    abort(422, $e->getMessage());
+                }
+            }
+
+            /** @var MediaAsset|null $mediaAsset */
+            $mediaAsset = null;
+            if (in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile !== null) {
+                try {
+                    $duration = isset($data['duration_seconds']) ? (int) $data['duration_seconds'] : null;
+                    $mediaAsset = $this->mediaUploads->storeAudio(
+                        file: $audioFile,
+                        kind: $mediaType,
+                        uploadedByUserId: null,
+                        creatorId: $creator->id,
+                        durationSeconds: $duration,
+                        ownerType: 'donation',
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    abort(422, $e->getMessage());
+                }
+            } elseif (in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile === null) {
+                abort(422, 'File audio atau rekaman suara wajib dilampirkan.');
             }
 
             $gross = $requested;
@@ -71,6 +113,11 @@ class CreateDonation
                 'gross_amount' => bcadd((string) $gross, '0', 2),
                 'fee_bearer' => $creator->fee_bearer->value,
                 'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
+                'media_type' => $mediaType,
+                'video_url' => $videoInfo['url'] ?? null,
+                'video_provider' => $videoInfo['provider'] ?? null,
+                'video_embed_url' => $videoInfo['embed_url'] ?? null,
+                'media_asset_id' => $mediaAsset?->id,
                 'expires_at' => now()->addMinutes($expiryMinutes),
             ]);
             $donation->forceFill([
@@ -79,6 +126,10 @@ class CreateDonation
                 'mdr_rate' => bcadd($mdrRate, '0', 6),
                 'status' => 'pending',
             ])->save();
+
+            if ($mediaAsset !== null) {
+                $mediaAsset->update(['owner_id' => $donation->id]);
+            }
 
             try {
                 $charge = $this->gateway->charge($donation->order_id, $gross);
@@ -94,7 +145,7 @@ class CreateDonation
                 'payment_url_or_qr' => $charge['qr_url'],
             ]);
 
-            return $donation->fresh();
+            return $donation->fresh(['mediaAsset']);
         };
 
         if ($idempotencyKey === null) {

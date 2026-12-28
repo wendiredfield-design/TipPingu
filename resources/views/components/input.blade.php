@@ -31,7 +31,7 @@
     >
 
     @if ($hasError && $errorMessage)
-        <p @if ($inputId) id="{{ $inputId }}-error" @endif role="alert" class="text-xs text-[#FF9CB0]">
+        <p @if ($inputId) id="{{ $inputId }}-error" @endif role="alert" class="text-xs text-[#FF8A93]">
             {{ $errorMessage }}
         </p>
     @elseif ($hint)
