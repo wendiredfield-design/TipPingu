@@ -12,18 +12,36 @@ use Illuminate\Support\Str;
 
 class OverlayController
 {
+    public function show(string $token)
+    {
+        $creator = $this->creator($token);
+
+        return response()
+            ->view('overlay', ['creator' => $creator])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
     public function pending(string $token): JsonResponse
     {
-        $items = $this->creator($token)->overlayQueues()
+        $creator = $this->creator($token);
+        $items = $creator->overlayQueues()
             ->whereIn('state', ['queued', 'playing'])
             ->whereHas('donation.creator')
-            ->with(['donation.creator', 'donation.mediaAsset'])
+            ->with(['donation.creator', 'donation.mediaAsset', 'donation.overlayQueue'])
             ->oldest('id')
             ->limit(20)
             ->get()
             ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
 
-        return response()->json(['data' => $items])->header('Cache-Control', 'no-store, private');
+        $skippedIds = $creator->overlayQueues()
+            ->where('state', 'skipped')
+            ->where('updated_at', '>=', now()->subMinutes(5))
+            ->latest('updated_at')
+            ->limit(50)
+            ->pluck('donation_id');
+
+        return response()->json(['data' => $items, 'skipped_ids' => $skippedIds])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function ack(Request $request, string $token, int $id): JsonResponse
@@ -48,6 +66,9 @@ class OverlayController
     {
         abort_unless(Str::isUuid($token), 404);
 
-        return Creator::where('overlay_token', $token)->firstOrFail();
+        $creator = Creator::where('overlay_token', $token)->firstOrFail();
+        abort_unless($creator->overlay_enabled, 404);
+
+        return $creator;
     }
 }

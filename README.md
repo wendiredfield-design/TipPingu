@@ -64,3 +64,19 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## YouTube Media Share
+
+YouTube search and video validation run on the server. Create a Google Cloud project, enable **YouTube Data API v3**, create an API key, and restrict that key to the YouTube Data API. Put the key in the server environment as `YOUTUBE_API_KEY`; do not put a real key in source control or browser code. Local development can use the untracked `.env` file. Railway configuration must be changed only with deployment approval.
+
+Search runs only after the donor presses **Cari**, caches results, and is rate-limited. When YouTube search quota is exhausted, the donor is directed to **Tempel Link**. A pasted link is still checked server-side for a public, embeddable YouTube video. TipPingu uses YouTube's official player and does not download video or extract its audio.
+
+### Manual OBS test
+
+1. Configure `YOUTUBE_API_KEY` in a local, untracked environment and run the additive migrations.
+2. In creator settings, enable the overlay and either video or music; set a test minimum and volume.
+3. Add the creator's tokenized overlay URL from the dashboard as an OBS **Browser Source**. Keep this URL private.
+4. On the public donation page, search for a video or paste a YouTube URL and validate it. Check the title, channel, duration, attribution, preview, start offset, and the estimated playback duration.
+5. Complete a Sandbox donation meeting the displayed minimum. Confirm no alert is queued before payment settlement; after settlement, confirm TTS finishes before the YouTube player starts and the media stops at the stored duration or video end.
+6. Use **Skip Alert** during playback. Repeat with Reverb unavailable while the web/API remains reachable; the overlay's status polling should still stop the current alert.
+7. Try a blocked word/ID, a non-embeddable video, a below-minimum amount, and an amount above the duration cap. Confirm the server rejects them or reports the configured minimum/maximum as appropriate.

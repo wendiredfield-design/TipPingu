@@ -183,7 +183,11 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 
             $donation->overlayQueue()->firstOrCreate(
                 ['donation_id' => $donation->id],
-                ['creator_id' => $donation->creator_id, 'state' => 'queued'],
+                [
+                    'creator_id' => $donation->creator_id,
+                    'state' => 'queued',
+                    'media_play_duration_seconds' => $donation->media_play_duration_seconds,
+                ],
             );
 
             DonationAlertDispatched::dispatch($donation);

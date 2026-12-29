@@ -60,6 +60,16 @@
             background: rgba(181, 18, 27, 0.25);
             border: 1px solid rgba(227, 38, 54, 0.5);
         }
+        #mediaDetails { margin-top: 8px; font-size: 12px; color: #B8B8B8; }
+        #youtubePlayerWrap {
+            width: min(100%, 560px);
+            aspect-ratio: 16 / 9;
+            margin: 14px auto 0;
+            overflow: hidden;
+            border-radius: 12px;
+            background: #000;
+        }
+        #youtubePlayerWrap iframe, #youtubePlayerWrap > div { width: 100%; height: 100%; border: 0; }
     </style>
 </head>
 <body>
@@ -72,6 +82,8 @@
     <div id="headline"></div>
     <div id="message"></div>
     <div id="mediaTag" hidden></div>
+    <div id="mediaDetails" hidden></div>
+    <div id="youtubePlayerWrap" hidden><div id="youtubePlayer"></div></div>
 </div>
 <audio id="mediaPlayer" hidden></audio>
 <script type="module">
@@ -81,12 +93,18 @@ const box = document.getElementById('box');
 const headline = document.getElementById('headline');
 const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
+const mediaDetails = document.getElementById('mediaDetails');
 const mediaPlayer = document.getElementById('mediaPlayer');
+const youtubePlayerWrap = document.getElementById('youtubePlayerWrap');
+const youtubePlayerRoot = document.getElementById('youtubePlayer');
 
 const queue = [];
 const done = new Map();
 let current = null;
 let audio = null;
+let youtubePlayer = null;
+let youtubeApiPromise = null;
+let youtubeTimer = null;
 
 function add(alert, live = false) {
     if (!alert || typeof alert.id === 'undefined') return;
@@ -123,9 +141,117 @@ function chime() {
     } catch (_) {}
 }
 
+function loadYouTubeApi() {
+    if (window.YT?.Player) return Promise.resolve(window.YT);
+    if (youtubeApiPromise) return youtubeApiPromise;
+
+    youtubeApiPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('YouTube player tidak merespons.')), 12000);
+        window.onYouTubeIframeAPIReady = () => {
+            clearTimeout(timer);
+            resolve(window.YT);
+        };
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        script.onerror = () => {
+            clearTimeout(timer);
+            reject(new Error('YouTube player gagal dimuat.'));
+        };
+        document.head.append(script);
+    });
+
+    return youtubeApiPromise;
+}
+
+function stopYouTube() {
+    clearTimeout(youtubeTimer);
+    youtubeTimer = null;
+    if (youtubePlayer) {
+        try {
+            youtubePlayer.stopVideo();
+            youtubePlayer.destroy();
+        } catch (_) {}
+        youtubePlayer = null;
+    }
+    youtubePlayerRoot.replaceChildren();
+    youtubePlayerWrap.hidden = true;
+}
+
+function playYouTube(alert, mediaFinished) {
+    const videoId = String(alert.youtube_video_id || '');
+    const duration = Math.max(10, Math.min(180, Number(alert.media_play_duration_seconds || 0)));
+    const start = Math.max(0, Number(alert.youtube_start_seconds || 0));
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || !duration) {
+        mediaFinished();
+        return;
+    }
+
+    youtubePlayerWrap.hidden = false;
+    mediaDetails.hidden = false;
+    mediaDetails.textContent = `${alert.youtube_title || 'Video YouTube'} • ${alert.youtube_channel || 'YouTube'} • Atribusi: YouTube`;
+    let finished = false;
+    const finish = () => {
+        if (current !== alert || finished) return;
+        finished = true;
+        stopYouTube();
+        mediaFinished();
+    };
+
+    loadYouTubeApi().then((YT) => {
+        if (current !== alert) return;
+        youtubePlayerRoot.replaceChildren();
+        const target = document.createElement('div');
+        youtubePlayerRoot.append(target);
+        youtubePlayer = new YT.Player(target, {
+            width: '560',
+            height: '315',
+            videoId,
+            playerVars: {
+                autoplay: 1,
+                controls: 1,
+                playsinline: 1,
+                rel: 0,
+                start,
+                end: Math.min(Number(alert.youtube_duration_seconds || start + duration), start + duration),
+                origin: location.origin,
+            },
+            events: {
+                onReady: (event) => {
+                    if (current !== alert) {
+                        event.target.destroy();
+                        return;
+                    }
+                    event.target.setVolume(Math.max(0, Math.min(100, Number(alert.media_volume ?? 100))));
+                    event.target.seekTo(start, true);
+                    event.target.playVideo();
+                    youtubeTimer = setTimeout(() => {
+                        event.target.stopVideo();
+                        finish();
+                    }, duration * 1000);
+                },
+                onStateChange: (event) => {
+                    if (event.data === YT.PlayerState.ENDED) finish();
+                },
+                onError: () => {
+                    mediaDetails.textContent = 'Video tidak dapat di-embed; alert teks tetap tampil. Atribusi: YouTube';
+                    finish();
+                },
+            },
+        });
+    }).catch(() => {
+        mediaDetails.textContent = 'Video tidak dapat dimuat; alert teks tetap tampil. Atribusi: YouTube';
+        finish();
+    });
+}
+
 function next() {
-    if (current || !queue.length) return;
+    if (current || !queue.length) {
+        scheduleSync();
+        return;
+    }
     const alert = (current = queue.shift());
+    scheduleSync();
 
     headline.replaceChildren();
     headline.append(document.createTextNode(`${alert.name} • `));
@@ -137,11 +263,17 @@ function next() {
     message.textContent = alert.message || '';
 
     const mediaType = alert.media_type || 'text';
-    if (mediaType === 'video_link' && alert.video_url) {
+    const youtubeMedia = mediaType === 'video_link' && alert.media_enabled
+        && /^[A-Za-z0-9_-]{11}$/.test(String(alert.youtube_video_id || ''))
+        && Number(alert.media_play_duration_seconds) >= 10;
+    const audioMedia = (mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url;
+    if (mediaType === 'video_link' && alert.video_url && alert.media_enabled) {
         mediaTag.hidden = false;
-        const label = alert.video_provider ? alert.video_provider.toUpperCase() : 'VIDEO';
+        const label = alert.media_category === 'music' && alert.video_provider === 'youtube'
+            ? 'YOUTUBE MUSIC'
+            : String(alert.video_provider || 'VIDEO').toUpperCase();
         mediaTag.textContent = `Lampiran ${label}`;
-    } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
+    } else if (audioMedia) {
         mediaTag.hidden = false;
         mediaTag.textContent = mediaType === 'voice_note'
             ? 'Voice Note'
@@ -154,33 +286,58 @@ function next() {
     ack(alert.id, 'playing');
     chime();
 
-    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url);
-    let spoken = hasAudioMedia || !(alert.tts && window.speechSynthesis);
-    let mediaDone = !hasAudioMedia;
+    const hasMedia = Boolean(youtubeMedia || audioMedia);
+    let spoken = !(alert.tts && window.speechSynthesis);
+    let mediaDone = !hasMedia;
     let waited = false;
+    let mediaStarted = false;
 
     const finish = () => {
         if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
+    const startMedia = () => {
+        if (current !== alert || mediaStarted) return;
+        mediaStarted = true;
+        if (youtubeMedia) {
+            mediaDone = false;
+            playYouTube(alert, () => {
+                mediaDone = true;
+                finish();
+            });
+        } else if (audioMedia) {
+            mediaDone = false;
+            mediaPlayer.volume = 1;
+            mediaPlayer.src = alert.media.url;
+            mediaPlayer.onended = () => { mediaDone = true; finish(); };
+            mediaPlayer.onerror = () => { mediaDone = true; finish(); };
+            setTimeout(() => {
+                if (current !== alert) return;
+                mediaPlayer.play().catch(() => { mediaDone = true; finish(); });
+            }, 100);
+        }
+    };
+
+    const youtubeDuration = youtubeMedia ? Math.min(180, Number(alert.media_play_duration_seconds)) : 0;
     alert.timers = [
         setTimeout(() => { waited = true; finish(); }, 7000),
-        setTimeout(() => current === alert && end(true), 45000),
+        setTimeout(() => current === alert && end(true), Math.max(45000, (youtubeDuration + 45) * 1000)),
     ];
 
-    if (hasAudioMedia) {
-        mediaPlayer.src = alert.media.url;
-        mediaPlayer.onended = () => { mediaDone = true; finish(); };
-        mediaPlayer.onerror = () => { mediaDone = true; finish(); };
-        setTimeout(() => {
-            if (current !== alert) return;
-            mediaPlayer.play().catch(() => { mediaDone = true; finish(); });
-        }, 750);
-    } else if (!spoken) {
+    if (!spoken) {
         const u = new SpeechSynthesisUtterance(`${alert.name} memberi ${alert.amount} rupiah. ${alert.message || ''}`);
         u.lang = 'id-ID';
-        u.onend = u.onerror = () => { spoken = true; finish(); };
-        setTimeout(() => current === alert && window.speechSynthesis.speak(u), 700);
+        u.onend = u.onerror = () => {
+            spoken = true;
+            startMedia();
+            finish();
+        };
+        setTimeout(() => {
+            if (current !== alert) return;
+            window.speechSynthesis.speak(u);
+        }, 700);
+    } else {
+        setTimeout(startMedia, 700);
     }
 }
 
@@ -190,21 +347,49 @@ function end(played) {
     current = null;
     alert.timers.forEach(clearTimeout);
     try { window.speechSynthesis?.cancel(); } catch (_) {}
+    stopYouTube();
     try {
         mediaPlayer.pause();
         mediaPlayer.removeAttribute('src');
+        mediaPlayer.load();
     } catch (_) {}
     box.classList.remove('on');
+    mediaTag.hidden = true;
+    mediaDetails.hidden = true;
+    mediaDetails.textContent = '';
     done.set(alert.id, Date.now());
     if (played) ack(alert.id, 'played');
     setTimeout(next, 600);
 }
 
 function sync() {
-    fetch(`${api}/pending`, { headers: { Accept: 'application/json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((r) => r?.data?.forEach((a) => add(a, false)))
+    return fetch(`${api}/pending`, { headers: { Accept: 'application/json' } })
+        .then((r) => {
+            if (r.status === 404) {
+                queue.length = 0;
+                if (current) end(false);
+                return null;
+            }
+            return r.ok ? r.json() : null;
+        })
+        .then((r) => {
+            if (!r) return;
+            const skipped = new Set((r.skipped_ids || []).map(Number));
+            for (let i = queue.length - 1; i >= 0; i--) {
+                if (skipped.has(Number(queue[i].id))) queue.splice(i, 1);
+            }
+            if (current && skipped.has(Number(current.id))) end(false);
+            r.data?.forEach((a) => add(a, false));
+        })
         .catch(() => {});
+}
+
+let syncTimer = null;
+function scheduleSync() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+        sync().finally(scheduleSync);
+    }, current || queue.length ? 2000 : 20000);
 }
 
 // Subscribe via Laravel Echo + Reverb bundled by Vite
@@ -234,8 +419,8 @@ if (window.Echo) {
     }
 }
 
-setInterval(sync, 20000);
 sync();
+scheduleSync();
 </script>
 </body>
 </html>

@@ -8,8 +8,12 @@ use App\Models\BlockedWord;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\MediaAsset;
+use App\Services\Media\MediaPlaybackDuration;
 use App\Services\Media\MediaUploadService;
 use App\Services\Media\VideoLinkService;
+use App\Services\Media\YouTubeApiException;
+use App\Services\Media\YouTubeDataService;
+use App\Services\Media\YouTubeQuotaExceededException;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -21,6 +25,8 @@ class CreateDonation
         private PaymentGateway $gateway,
         private VideoLinkService $videoLinks,
         private MediaUploadService $mediaUploads,
+        private YouTubeDataService $youtube,
+        private MediaPlaybackDuration $mediaDuration,
     ) {}
 
     public function handle(array $data, ?string $idempotencyKey = null, ?UploadedFile $audioFile = null): Donation
@@ -64,12 +70,46 @@ class CreateDonation
             }
 
             $videoInfo = null;
+            $youtubeInfo = null;
+            $mediaCategory = isset($data['media_category']) ? (string) $data['media_category'] : null;
+            $videoStartSeconds = max(0, (int) ($data['video_start_seconds'] ?? 0));
+            $mediaPlayDuration = null;
             if ($mediaType === 'video_link' && ! empty($data['video_url'])) {
                 try {
                     $videoInfo = $this->videoLinks->parse((string) $data['video_url']);
                 } catch (\InvalidArgumentException $e) {
                     abort(422, $e->getMessage());
                 }
+
+                if ($mediaCategory !== null) {
+                    abort_unless(in_array($mediaCategory, ['video', 'music'], true), 422, 'Kategori media tidak valid.');
+                    abort_unless($this->mediaDuration->isEnabled($creator, $mediaCategory), 422, 'Fitur media ini sedang dinonaktifkan oleh kreator.');
+                    abort_unless($videoInfo['provider'] === 'youtube' && $videoInfo['embed_url'] !== null, 422, 'Fitur media share saat ini hanya menerima video YouTube.');
+
+                    $videoId = basename((string) parse_url($videoInfo['embed_url'], PHP_URL_PATH));
+                    try {
+                        $youtubeInfo = $this->youtube->video($videoId);
+                    } catch (YouTubeQuotaExceededException $e) {
+                        abort(429, $e->getMessage());
+                    } catch (YouTubeApiException $e) {
+                        abort($e->reason === 'video_unavailable' ? 422 : 503, $e->getMessage());
+                    }
+
+                    if ($this->mediaDuration->isBlacklisted($creator, $youtubeInfo)) {
+                        abort(422, 'Video ini tidak diizinkan oleh kreator.');
+                    }
+                    if ($videoStartSeconds >= $youtubeInfo['duration_seconds']) {
+                        abort(422, 'Detik mulai harus berada di dalam durasi video.');
+                    }
+
+                    try {
+                        $mediaPlayDuration = $this->mediaDuration->calculate($creator, $mediaCategory, $requested);
+                    } catch (\InvalidArgumentException $e) {
+                        abort(422, $e->getMessage());
+                    }
+                }
+            } elseif ($mediaCategory !== null) {
+                abort(422, 'Video YouTube harus dipilih sebelum donasi dibuat.');
             }
 
             /** @var MediaAsset|null $mediaAsset */
@@ -123,9 +163,16 @@ class CreateDonation
                 'fee_bearer' => $creator->fee_bearer->value,
                 'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
                 'media_type' => $mediaType,
-                'video_url' => $videoInfo['url'] ?? null,
-                'video_provider' => $videoInfo['provider'] ?? null,
-                'video_embed_url' => $videoInfo['embed_url'] ?? null,
+                'video_url' => $youtubeInfo['watch_url'] ?? $videoInfo['url'] ?? null,
+                'video_provider' => $youtubeInfo !== null ? 'youtube' : ($videoInfo['provider'] ?? null),
+                'video_embed_url' => $youtubeInfo['embed_url'] ?? $videoInfo['embed_url'] ?? null,
+                'media_category' => $mediaCategory,
+                'youtube_video_id' => $youtubeInfo['video_id'] ?? null,
+                'youtube_title' => $youtubeInfo['title'] ?? null,
+                'youtube_channel' => $youtubeInfo['channel'] ?? null,
+                'youtube_duration_seconds' => $youtubeInfo['duration_seconds'] ?? null,
+                'youtube_start_seconds' => $youtubeInfo !== null ? $videoStartSeconds : 0,
+                'media_play_duration_seconds' => $mediaPlayDuration,
                 'media_asset_id' => $mediaAsset?->id,
                 'expires_at' => now()->addMinutes($expiryMinutes),
             ]);

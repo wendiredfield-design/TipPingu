@@ -91,9 +91,11 @@
                         <button type="button" role="tab" data-media-tab="text" aria-selected="true" class="media-tab sk-btn sk-btn-primary px-2.5 py-2 text-xs">
                             Teks
                         </button>
-                        <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
-                            Link Video
-                        </button>
+                        @if ($creator->video_share_enabled || $creator->music_share_enabled)
+                            <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
+                                YouTube
+                            </button>
+                        @endif
                         <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
                             Voice Note
                         </button>
@@ -116,19 +118,57 @@
 
                 <!-- Video Link Panel -->
                 <div id="panelVideoLink" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
-                    <div>
-                        <label for="videoUrlInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Link Video (YouTube, Vimeo, TikTok, Twitch, dll.)</label>
-                        <input id="videoUrlInput" name="video_url" type="url" maxlength="500"
-                               placeholder="https://www.youtube.com/watch?v=..."
-                               class="sk-input text-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="text-xs font-medium text-sk-secondary">Pilih jenis media YouTube</p>
+                        <span id="youtubeMinimumLabel" class="text-[11px] text-sk-muted"></span>
                     </div>
-                    <div id="videoPreviewBox" hidden class="overflow-hidden rounded-xl border border-sk-border bg-sk-card">
-                        <div id="videoEmbedWrap" hidden class="aspect-video w-full bg-black">
-                            <iframe id="videoEmbedFrame" title="Preview video" class="h-full w-full" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+                    <div class="grid grid-cols-2 gap-2">
+                        @if ($creator->video_share_enabled)
+                            <button type="button" data-youtube-category="video" class="youtube-category sk-btn sk-btn-secondary px-3 py-2 text-xs">Video</button>
+                        @endif
+                        @if ($creator->music_share_enabled)
+                            <button type="button" data-youtube-category="music" class="youtube-category sk-btn sk-btn-secondary px-3 py-2 text-xs">Musik</button>
+                        @endif
+                    </div>
+                    <div class="flex gap-2 border-b border-sk-border">
+                        <button type="button" data-youtube-tab="search" class="youtube-tab border-b-2 border-sk-red-bright px-3 py-2 text-xs font-semibold text-sk-text">Cari di YouTube</button>
+                        <button type="button" data-youtube-tab="paste" class="youtube-tab border-b-2 border-transparent px-3 py-2 text-xs font-semibold text-sk-muted">Tempel Link</button>
+                    </div>
+                    <div id="youtubeSearchPanel" class="space-y-2">
+                        <div class="flex gap-2">
+                            <label for="youtubeQuery" class="sr-only">Cari video YouTube</label>
+                            <input id="youtubeQuery" type="search" maxlength="100" class="sk-input min-w-0 flex-1 text-xs" placeholder="Judul, artis, atau kata kunci">
+                            <button type="button" id="youtubeSearchButton" class="sk-btn sk-btn-primary shrink-0 px-3 py-2 text-xs">Cari</button>
                         </div>
-                        <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                            <span id="videoProviderLabel" class="font-semibold text-[#FF8A93]"></span>
-                            <a id="videoExternalLink" href="#" target="_blank" rel="noopener noreferrer nofollow" class="text-sk-secondary underline hover:text-sk-text">Buka tautan ↗</a>
+                        <p id="youtubeSearchStatus" role="status" class="text-[11px] text-sk-muted"></p>
+                        <div id="youtubeResults" class="space-y-2"></div>
+                    </div>
+                    <div id="youtubePastePanel" hidden class="space-y-2">
+                        <label for="videoUrlInput" class="block text-xs font-medium text-sk-secondary">Tempel URL video YouTube</label>
+                        <div class="flex gap-2">
+                            <input id="videoUrlInput" type="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." class="sk-input min-w-0 flex-1 text-xs">
+                            <button type="button" id="youtubeInspectButton" class="sk-btn sk-btn-secondary shrink-0 px-3 py-2 text-xs">Validasi</button>
+                        </div>
+                        <p id="youtubeInspectStatus" role="status" class="text-[11px] text-sk-muted"></p>
+                    </div>
+                    <div id="selectedYoutubeVideo" hidden class="space-y-3 rounded-xl border border-sk-red-bright/35 bg-sk-card p-3">
+                        <div class="flex gap-3">
+                            <img id="selectedYoutubeThumbnail" alt="" class="h-16 w-28 rounded-lg object-cover">
+                            <div class="min-w-0 flex-1">
+                                <p id="selectedYoutubeTitle" class="line-clamp-2 text-xs font-semibold text-sk-text"></p>
+                                <p id="selectedYoutubeChannel" class="mt-1 text-[11px] text-sk-secondary"></p>
+                                <a id="selectedYoutubeAttribution" target="_blank" rel="noopener noreferrer nofollow" class="mt-1 inline-block text-[10px] text-[#FF8A93] underline">Tonton di YouTube</a>
+                            </div>
+                        </div>
+                        <div id="youtubePreviewWrap" hidden class="aspect-video w-full overflow-hidden rounded-lg bg-black">
+                            <iframe id="youtubePreviewFrame" title="Pratinjau player YouTube" class="h-full w-full" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+                        </div>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                            <label for="youtubeStartSeconds" class="text-xs text-sk-secondary">
+                                Mulai dari detik
+                                <input id="youtubeStartSeconds" type="number" min="0" value="0" class="sk-input mt-1 text-xs">
+                            </label>
+                            <p id="youtubeDurationEstimate" aria-live="polite" class="self-end text-xs font-medium text-[#FF8A93]"></p>
                         </div>
                     </div>
                 </div>
@@ -266,6 +306,20 @@
                     data-client-key="{{ config('donation.client_key') }}"></script>
         @endif
     @endif
+    @php
+        $youtubeRules = [
+            'creatorMinAmount' => (int) $creator->min_amount,
+            'minGlobal' => (int) config('donation.min_amount_global', 1000),
+            'videoEnabled' => (bool) $creator->video_share_enabled,
+            'musicEnabled' => (bool) $creator->music_share_enabled,
+            'videoMinAmount' => (int) $creator->video_min_amount,
+            'musicMinAmount' => (int) $creator->music_min_amount,
+            'rateAmount' => (int) $creator->media_rate_amount,
+            'rateSeconds' => (int) $creator->media_rate_seconds,
+            'minSeconds' => (int) $creator->media_min_seconds,
+            'maxSeconds' => (int) $creator->media_max_seconds,
+        ];
+    @endphp
     <script>
     (() => {
         const username = @json($creator->username);
@@ -273,6 +327,8 @@
         const paymentMethods = @json(config('donation.payment_methods', []));
         const feeBearer = @json($creator->fee_bearer->value);
         const maxMessage = Number(@json((int) $creator->max_message_length));
+        const youtubeApiBase = @json(url('/api/youtube'));
+        const youtubeRules = @json($youtubeRules);
 
         const donateForm = document.getElementById('donateForm');
         const amountInput = document.getElementById('amount');
@@ -302,11 +358,24 @@
         const panelVoiceNote = document.getElementById('panelVoiceNote');
         const panelAudio = document.getElementById('panelAudio');
         const videoUrlInput = document.getElementById('videoUrlInput');
-        const videoPreviewBox = document.getElementById('videoPreviewBox');
-        const videoEmbedWrap = document.getElementById('videoEmbedWrap');
-        const videoEmbedFrame = document.getElementById('videoEmbedFrame');
-        const videoProviderLabel = document.getElementById('videoProviderLabel');
-        const videoExternalLink = document.getElementById('videoExternalLink');
+        const youtubeQuery = document.getElementById('youtubeQuery');
+        const youtubeSearchButton = document.getElementById('youtubeSearchButton');
+        const youtubeSearchStatus = document.getElementById('youtubeSearchStatus');
+        const youtubeResults = document.getElementById('youtubeResults');
+        const youtubeInspectButton = document.getElementById('youtubeInspectButton');
+        const youtubeInspectStatus = document.getElementById('youtubeInspectStatus');
+        const youtubeSearchPanel = document.getElementById('youtubeSearchPanel');
+        const youtubePastePanel = document.getElementById('youtubePastePanel');
+        const youtubeMinimumLabel = document.getElementById('youtubeMinimumLabel');
+        const selectedYoutubeVideo = document.getElementById('selectedYoutubeVideo');
+        const selectedYoutubeThumbnail = document.getElementById('selectedYoutubeThumbnail');
+        const selectedYoutubeTitle = document.getElementById('selectedYoutubeTitle');
+        const selectedYoutubeChannel = document.getElementById('selectedYoutubeChannel');
+        const selectedYoutubeAttribution = document.getElementById('selectedYoutubeAttribution');
+        const youtubePreviewWrap = document.getElementById('youtubePreviewWrap');
+        const youtubePreviewFrame = document.getElementById('youtubePreviewFrame');
+        const youtubeStartSeconds = document.getElementById('youtubeStartSeconds');
+        const youtubeDurationEstimate = document.getElementById('youtubeDurationEstimate');
 
         const vnStartBtn = document.getElementById('vnStartBtn');
         const vnStopBtn = document.getElementById('vnStopBtn');
@@ -332,6 +401,10 @@
         let idempotencyKey = null;
 
         let activeMediaType = 'text';
+        let activeYoutubeCategory = youtubeRules.videoEnabled ? 'video' : 'music';
+        let activeYoutubeTab = 'search';
+        let selectedYoutube = null;
+        let selectedMinimumAmount = 0;
         let activePaymentMethod = 'qris';
         let paymentCreated = false;
         let snapPaymentToken = null;
@@ -380,6 +453,217 @@
             panelAudio.hidden = type !== 'audio';
         }
 
+        function setYoutubeTab(tab) {
+            activeYoutubeTab = tab;
+            youtubeSearchPanel.hidden = tab !== 'search';
+            youtubePastePanel.hidden = tab !== 'paste';
+            document.querySelectorAll('.youtube-tab').forEach((button) => {
+                const active = button.dataset.youtubeTab === tab;
+                button.classList.toggle('border-sk-red-bright', active);
+                button.classList.toggle('text-sk-text', active);
+                button.classList.toggle('border-transparent', !active);
+                button.classList.toggle('text-sk-muted', !active);
+            });
+        }
+
+        function minimumYoutubeAmount(category) {
+            const mediaMinimum = category === 'music' ? youtubeRules.musicMinAmount : youtubeRules.videoMinAmount;
+            const rateAmount = Math.max(1, youtubeRules.rateAmount);
+            const rateSeconds = Math.max(1, youtubeRules.rateSeconds);
+            const durationMinimumAmount = Math.ceil((youtubeRules.minSeconds * rateAmount) / rateSeconds);
+            return Math.max(youtubeRules.minGlobal, youtubeRules.creatorMinAmount, mediaMinimum, durationMinimumAmount);
+        }
+
+        function updateYoutubeMinimum() {
+            const minimum = minimumYoutubeAmount(activeYoutubeCategory);
+            youtubeMinimumLabel.textContent = `Minimal donasi media ini Rp${minimum.toLocaleString('id-ID')}`;
+            selectedMinimumAmount = minimum;
+            updateYoutubeChoices();
+            updateYoutubeDurationEstimate();
+        }
+
+        function updateYoutubeChoices() {
+            const amount = Math.floor(Number(amountInput.value || 0));
+            youtubeResults.querySelectorAll('button[data-minimum-amount]').forEach((button) => {
+                const minimum = Number(button.dataset.minimumAmount);
+                const disabled = amount < minimum;
+                button.disabled = disabled;
+                button.setAttribute('aria-disabled', String(disabled));
+                button.querySelector('.youtube-result-choice').textContent = disabled
+                    ? `Min Rp${minimum.toLocaleString('id-ID')}`
+                    : 'Pilih';
+            });
+        }
+
+        function updateYoutubeDurationEstimate() {
+            if (!selectedYoutube) {
+                youtubeDurationEstimate.textContent = '';
+                return;
+            }
+            const amount = Math.floor(Number(amountInput.value || 0));
+            if (amount < selectedMinimumAmount) {
+                youtubeDurationEstimate.textContent = `Minimal donasi Rp${selectedMinimumAmount.toLocaleString('id-ID')}`;
+                return;
+            }
+            const seconds = Math.floor((amount * youtubeRules.rateSeconds) / Math.max(1, youtubeRules.rateAmount));
+            const maximum = Math.min(180, youtubeRules.maxSeconds);
+            youtubeDurationEstimate.textContent = seconds > maximum
+                ? `Donasimu memutar maksimal ${maximum} detik`
+                : `Donasimu memutar ${seconds} detik`;
+        }
+
+        function clearSelectedYoutube() {
+            selectedYoutube = null;
+            selectedYoutubeVideo.hidden = true;
+            youtubePreviewWrap.hidden = true;
+            youtubePreviewFrame.src = 'about:blank';
+            youtubeStartSeconds.value = '0';
+            youtubeDurationEstimate.textContent = '';
+        }
+
+        function selectYoutubeVideo(video) {
+            const id = String(video?.video_id || '');
+            if (!/^[A-Za-z0-9_-]{11}$/.test(id)) {
+                throw new Error('Respons video YouTube tidak valid.');
+            }
+            const embedUrl = new URL(String(video.embed_url || ''));
+            if (embedUrl.protocol !== 'https:' || embedUrl.hostname !== 'www.youtube-nocookie.com'
+                || embedUrl.pathname !== `/embed/${id}`) {
+                throw new Error('URL embed video tidak lolos validasi.');
+            }
+
+            selectedYoutube = video;
+            selectedMinimumAmount = Number(video.minimum_amount || minimumYoutubeAmount(activeYoutubeCategory));
+            videoUrlInput.value = video.watch_url;
+            selectedYoutubeThumbnail.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+            selectedYoutubeTitle.textContent = video.title || 'Video YouTube';
+            selectedYoutubeChannel.textContent = `${video.channel || 'YouTube'} • ${fmtDur(video.duration_seconds)}`;
+            selectedYoutubeAttribution.href = `https://www.youtube.com/watch?v=${id}`;
+            selectedYoutubeVideo.hidden = false;
+            youtubePreviewWrap.hidden = false;
+            embedUrl.searchParams.set('autoplay', '0');
+            embedUrl.searchParams.set('controls', '1');
+            embedUrl.searchParams.set('start', '0');
+            youtubePreviewFrame.src = embedUrl.href;
+            youtubeStartSeconds.max = String(Math.max(0, Number(video.duration_seconds) - 1));
+            updateYoutubeDurationEstimate();
+        }
+
+        function setYoutubeCategory(category) {
+            if (!['video', 'music'].includes(category)) return;
+            if (category === 'video' && !youtubeRules.videoEnabled) return;
+            if (category === 'music' && !youtubeRules.musicEnabled) return;
+            activeYoutubeCategory = category;
+            document.querySelectorAll('.youtube-category').forEach((button) => {
+                const active = button.dataset.youtubeCategory === category;
+                button.classList.toggle('border-sk-red-bright', active);
+                button.classList.toggle('ring-1', active);
+                button.classList.toggle('ring-sk-red-bright', active);
+            });
+            clearSelectedYoutube();
+            videoUrlInput.value = '';
+            youtubeResults.replaceChildren();
+            youtubeSearchStatus.textContent = '';
+            youtubeInspectStatus.textContent = '';
+            updateYoutubeMinimum();
+        }
+
+        function makeYoutubeResult(video) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'flex w-full items-center gap-3 rounded-xl border border-sk-border bg-sk-card p-2 text-left transition hover:border-sk-red-bright disabled:cursor-not-allowed disabled:opacity-50';
+            button.dataset.minimumAmount = String(selectedMinimumAmount);
+            button.setAttribute('aria-disabled', 'false');
+            const image = document.createElement('img');
+            image.src = `https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`;
+            image.alt = '';
+            image.className = 'h-14 w-24 shrink-0 rounded-lg object-cover';
+            const info = document.createElement('span');
+            info.className = 'min-w-0 flex-1';
+            const title = document.createElement('span');
+            title.className = 'block line-clamp-2 text-xs font-semibold text-sk-text';
+            title.textContent = video.title || 'Video YouTube';
+            const details = document.createElement('span');
+            details.className = 'mt-1 block text-[10px] text-sk-secondary';
+            details.textContent = `${video.channel || 'YouTube'} • ${fmtDur(video.duration_seconds)}`;
+            const choose = document.createElement('span');
+            choose.className = 'youtube-result-choice shrink-0 rounded-lg bg-sk-red/20 px-2 py-1 text-[10px] font-semibold text-[#FF8A93]';
+            choose.textContent = 'Pilih';
+            info.append(title, details);
+            button.append(image, info, choose);
+            button.addEventListener('click', () => {
+                try {
+                    selectYoutubeVideo(video);
+                    youtubeInspectStatus.textContent = '';
+                } catch (error) {
+                    showToast(error.message || 'Video YouTube tidak valid.');
+                }
+            });
+            return button;
+        }
+
+        async function searchYoutube() {
+            const query = String(youtubeQuery.value || '').trim();
+            if (query.length < 2) {
+                youtubeSearchStatus.textContent = 'Masukkan minimal 2 karakter untuk mencari.';
+                return;
+            }
+            youtubeSearchButton.disabled = true;
+            youtubeSearchStatus.textContent = 'Mencari video yang dapat di-embed...';
+            youtubeResults.replaceChildren();
+            try {
+                const response = await fetch(`${youtubeApiBase}/search`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ username, q: query, category: activeYoutubeCategory }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    if (data.fallback === 'paste_link') setYoutubeTab('paste');
+                    throw new Error(data.message || 'Pencarian YouTube gagal.');
+                }
+                youtubeSearchStatus.textContent = data.data?.length
+                    ? `Hasil pencarian YouTube • ${data.data.length} video`
+                    : 'Tidak ada video yang dapat di-embed untuk kata kunci ini.';
+                selectedMinimumAmount = Number(data.minimum_amount || minimumYoutubeAmount(activeYoutubeCategory));
+                updateYoutubeMinimum();
+                data.data?.forEach((video) => youtubeResults.append(makeYoutubeResult(video)));
+                updateYoutubeChoices();
+            } catch (error) {
+                youtubeSearchStatus.textContent = error.message || 'Pencarian YouTube gagal.';
+            } finally {
+                youtubeSearchButton.disabled = false;
+            }
+        }
+
+        async function inspectYoutubeLink() {
+            const videoUrl = String(videoUrlInput.value || '').trim();
+            if (!videoUrl) {
+                youtubeInspectStatus.textContent = 'Tempel URL YouTube terlebih dahulu.';
+                return;
+            }
+            youtubeInspectButton.disabled = true;
+            youtubeInspectStatus.textContent = 'Memvalidasi video di server...';
+            try {
+                const response = await fetch(`${youtubeApiBase}/inspect`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ username, video_url: videoUrl, category: activeYoutubeCategory }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.message || 'Video YouTube tidak dapat divalidasi.');
+                selectYoutubeVideo({ ...data.data, minimum_amount: data.minimum_amount });
+                youtubeInspectStatus.textContent = 'Video valid dan diizinkan untuk di-embed.';
+                selectedMinimumAmount = Number(data.minimum_amount || minimumYoutubeAmount(activeYoutubeCategory));
+                updateYoutubeDurationEstimate();
+            } catch (error) {
+                clearSelectedYoutube();
+                youtubeInspectStatus.textContent = error.message || 'Video YouTube tidak dapat divalidasi.';
+            } finally {
+                youtubeInspectButton.disabled = false;
+            }
+        }
+
         function setPaymentMethod(method) {
             if (!Object.prototype.hasOwnProperty.call(paymentMethods, method)) return;
             activePaymentMethod = method;
@@ -396,63 +680,6 @@
             });
 
             updateFeePreview();
-        }
-
-        function parseVideoPreview(raw) {
-            const urlStr = String(raw || '').trim();
-            if (!urlStr) {
-                videoPreviewBox.hidden = true;
-                videoEmbedFrame.src = 'about:blank';
-                return;
-            }
-            let u;
-            try { u = new URL(urlStr); } catch (_) {
-                videoPreviewBox.hidden = true;
-                return;
-            }
-            if (!['http:', 'https:'].includes(u.protocol)) {
-                videoPreviewBox.hidden = true;
-                return;
-            }
-
-            const host = u.hostname.toLowerCase();
-            let embed = null;
-            let label = 'Video Eksternal';
-
-            if (host.includes('youtube.com') || host.includes('youtu.be')) {
-                label = 'YouTube';
-                let id = null;
-                if (host.includes('youtu.be')) {
-                    id = u.pathname.replace('/', '').slice(0, 11);
-                } else if (u.searchParams.get('v')) {
-                    id = u.searchParams.get('v');
-                } else {
-                    const m = u.pathname.match(/\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/);
-                    if (m) id = m[1];
-                }
-                if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) {
-                    embed = `https://www.youtube-nocookie.com/embed/${id}?rel=0`;
-                }
-            } else if (host.includes('vimeo.com')) {
-                label = 'Vimeo';
-                const m = u.pathname.match(/\/(\d{5,12})/);
-                if (m) embed = `https://player.vimeo.com/video/${m[1]}`;
-            } else if (host.includes('tiktok.com')) {
-                label = 'TikTok';
-            } else if (host.includes('twitch.tv')) {
-                label = 'Twitch';
-            }
-
-            videoProviderLabel.textContent = label;
-            videoExternalLink.href = u.href;
-            if (embed) {
-                videoEmbedWrap.hidden = false;
-                videoEmbedFrame.src = embed;
-            } else {
-                videoEmbedWrap.hidden = true;
-                videoEmbedFrame.src = 'about:blank';
-            }
-            videoPreviewBox.hidden = false;
         }
 
         function setAudioPreview(audioEl, file, onDuration) {
@@ -585,10 +812,28 @@
         document.querySelectorAll('.media-tab').forEach((btn) => {
             btn.addEventListener('click', () => setMediaType(btn.dataset.mediaTab));
         });
+        document.querySelectorAll('.youtube-category').forEach((button) => {
+            button.addEventListener('click', () => setYoutubeCategory(button.dataset.youtubeCategory));
+        });
+        document.querySelectorAll('.youtube-tab').forEach((button) => {
+            button.addEventListener('click', () => setYoutubeTab(button.dataset.youtubeTab));
+        });
+        youtubeSearchButton.addEventListener('click', searchYoutube);
+        youtubeInspectButton.addEventListener('click', inspectYoutubeLink);
         videoUrlInput.addEventListener('input', () => {
             idempotencyKey = null;
-            parseVideoPreview(videoUrlInput.value);
+            clearSelectedYoutube();
+            youtubeInspectStatus.textContent = '';
         });
+        youtubeStartSeconds.addEventListener('input', () => { idempotencyKey = null; });
+        amountInput.addEventListener('input', () => {
+            updateYoutubeChoices();
+            updateYoutubeDurationEstimate();
+        });
+        setYoutubeTab('search');
+        if (youtubeRules.videoEnabled || youtubeRules.musicEnabled) {
+            setYoutubeCategory(activeYoutubeCategory);
+        }
 
         function updateFeePreview() {
             const requested = Math.max(0, Math.floor(Number(amountInput.value || 0)));
@@ -908,7 +1153,12 @@
             setMediaType('text');
             clearVoiceNote();
             clearAudioUpload();
-            parseVideoPreview('');
+            clearSelectedYoutube();
+            youtubeQuery.value = '';
+            videoUrlInput.value = '';
+            youtubeResults.replaceChildren();
+            youtubeSearchStatus.textContent = '';
+            youtubeInspectStatus.textContent = '';
             idempotencyKey = null;
             updateFeePreview();
             charCount.textContent = `0/${maxMessage}`;
@@ -941,9 +1191,18 @@
                 if (turnstileToken) fd.append('cf-turnstile-response', turnstileToken);
 
                 if (activeMediaType === 'video_link') {
-                    const vUrl = String(videoUrlInput.value || '').trim();
-                    if (!vUrl) throw new Error('Masukkan link video terlebih dahulu.');
-                    fd.append('video_url', vUrl);
+                    if (!selectedYoutube) throw new Error('Cari atau validasi video YouTube terlebih dahulu.');
+                    const amount = Math.floor(Number(amountInput.value || 0));
+                    if (amount < selectedMinimumAmount) {
+                        throw new Error(`Minimal donasi untuk media ini Rp${selectedMinimumAmount.toLocaleString('id-ID')}.`);
+                    }
+                    const startSeconds = Math.floor(Number(youtubeStartSeconds.value || 0));
+                    if (startSeconds < 0 || startSeconds >= Number(selectedYoutube.duration_seconds)) {
+                        throw new Error('Detik mulai harus berada di dalam durasi video.');
+                    }
+                    fd.append('video_url', selectedYoutube.watch_url);
+                    fd.append('media_category', activeYoutubeCategory);
+                    fd.append('video_start_seconds', String(startSeconds));
                 } else if (activeMediaType === 'voice_note') {
                     if (!recordedFile) throw new Error('Rekam atau unggah voice note terlebih dahulu.');
                     fd.append('audio_file', recordedFile, recordedFile.name);

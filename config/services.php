@@ -43,4 +43,8 @@ return [
         'timeout' => (int) env('TURNSTILE_VERIFY_TIMEOUT', 5),
     ],
 
+    'youtube' => [
+        'key' => env('YOUTUBE_API_KEY'),
+    ],
+
 ];

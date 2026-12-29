@@ -315,9 +315,58 @@ class CreatorController
             'max_message_length' => ['required', 'integer', 'min:20', 'max:500'],
             'tts_enabled' => ['required', 'boolean'],
             'fee_bearer' => ['required', 'in:creator,donor'],
+            'overlay_enabled' => ['sometimes', 'boolean'],
+            'video_share_enabled' => ['sometimes', 'boolean'],
+            'music_share_enabled' => ['sometimes', 'boolean'],
+            'video_min_amount' => ['sometimes', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'music_min_amount' => ['sometimes', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'video_volume' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'music_volume' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'media_rate_amount' => ['sometimes', 'integer', 'min:1', "max:{$maxGlobal}"],
+            'media_rate_seconds' => ['sometimes', 'integer', 'min:1', 'max:180'],
+            'media_min_seconds' => ['sometimes', 'integer', 'min:10', 'max:180'],
+            'media_max_seconds' => ['sometimes', 'integer', 'min:10', 'max:180'],
+            'media_blacklist_terms' => ['sometimes', 'array', 'max:100'],
+            'media_blacklist_terms.*' => ['string', 'min:1', 'max:80'],
+            'media_blacklist_video_ids' => ['sometimes', 'array', 'max:500'],
+            'media_blacklist_video_ids.*' => ['string', 'regex:/^[A-Za-z0-9_-]{11}$/'],
         ]);
 
-        $creator->update([
+        $mediaMinSeconds = (int) ($data['media_min_seconds'] ?? $creator->media_min_seconds);
+        $mediaMaxSeconds = (int) ($data['media_max_seconds'] ?? $creator->media_max_seconds);
+        if ($mediaMinSeconds > $mediaMaxSeconds) {
+            abort(422, 'Durasi minimum media tidak boleh melebihi durasi maksimum.');
+        }
+
+        $mediaSettings = array_intersect_key($data, array_flip([
+            'overlay_enabled',
+            'video_share_enabled',
+            'music_share_enabled',
+            'video_min_amount',
+            'music_min_amount',
+            'video_volume',
+            'music_volume',
+            'media_rate_amount',
+            'media_rate_seconds',
+            'media_min_seconds',
+            'media_max_seconds',
+            'media_blacklist_terms',
+            'media_blacklist_video_ids',
+        ]));
+        foreach (['media_blacklist_terms', 'media_blacklist_video_ids'] as $field) {
+            if (array_key_exists($field, $mediaSettings)) {
+                $values = array_map(
+                    static fn (string $value): string => trim($value),
+                    $mediaSettings[$field],
+                );
+                $mediaSettings[$field] = array_values(array_unique(array_filter(
+                    $values,
+                    static fn (string $value): bool => $value !== '',
+                )));
+            }
+        }
+
+        $creator->update($mediaSettings + [
             'min_amount' => $data['min_amount'],
             'max_message_length' => $data['max_message_length'],
             'tts_enabled' => (bool) $data['tts_enabled'],
@@ -390,6 +439,19 @@ class CreatorController
             'min_amount' => (int) $creator->min_amount,
             'max_message_length' => (int) $creator->max_message_length,
             'tts_enabled' => (bool) $creator->tts_enabled,
+            'overlay_enabled' => (bool) $creator->overlay_enabled,
+            'video_share_enabled' => (bool) $creator->video_share_enabled,
+            'music_share_enabled' => (bool) $creator->music_share_enabled,
+            'video_min_amount' => (int) $creator->video_min_amount,
+            'music_min_amount' => (int) $creator->music_min_amount,
+            'video_volume' => (int) $creator->video_volume,
+            'music_volume' => (int) $creator->music_volume,
+            'media_rate_amount' => (int) $creator->media_rate_amount,
+            'media_rate_seconds' => (int) $creator->media_rate_seconds,
+            'media_min_seconds' => (int) $creator->media_min_seconds,
+            'media_max_seconds' => (int) $creator->media_max_seconds,
+            'media_blacklist_terms' => $creator->media_blacklist_terms ?? [],
+            'media_blacklist_video_ids' => $creator->media_blacklist_video_ids ?? [],
             'fee_bearer' => $creator->fee_bearer?->value ?? 'creator',
             'donate_url' => url("/u/{$creator->username}"),
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),

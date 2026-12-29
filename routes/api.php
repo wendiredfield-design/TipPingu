@@ -8,6 +8,7 @@ use App\Http\Controllers\DonationController;
 use App\Http\Controllers\OverlayController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\SupportController;
+use App\Http\Controllers\YouTubeController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
@@ -32,8 +33,13 @@ Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:
 Route::post('forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1,auth_forgot_password');
 Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1,auth_reset_password');
 
+Route::middleware('throttle:10,1,youtube_media')->prefix('youtube')->controller(YouTubeController::class)->group(function (): void {
+    Route::post('search', 'search');
+    Route::post('inspect', 'inspect');
+});
+
 // Overlay capability-URL endpoints (OBS / TikTok LIVE Studio)
-Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
+Route::middleware('throttle:90,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
     Route::get('pending', 'pending');
     Route::post('ack/{id}', 'ack');
 });
