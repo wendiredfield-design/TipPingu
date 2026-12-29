@@ -42,6 +42,10 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
         }
 
         $remote = $gateway->status($this->orderId);
+        if ((string) ($remote['status_code'] ?? '') === '404') {
+            // Midtrans has no transaction yet (e.g. Snap page not opened by the donor)
+            return;
+        }
         $state = is_string($remote['transaction_status'] ?? null) ? strtolower($remote['transaction_status']) : null;
         $fraudStatus = is_string($remote['fraud_status'] ?? null) ? strtolower($remote['fraud_status']) : null;
         $remoteOrderId = $remote['order_id'] ?? null;

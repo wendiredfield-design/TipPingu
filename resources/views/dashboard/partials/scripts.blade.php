@@ -27,6 +27,8 @@ let adminPayoutLoading = false;
 let activeAdminPayoutAction = null;
 let adminPayoutActionSubmitting = false;
 let echoChannel = null;
+let pollingTimer = null;
+let donationSnapshot = '';
 let walletPage = 1;
 let walletLastPage = 1;
 let walletPrevUrl = null;
@@ -283,6 +285,8 @@ function clearSession() {
     hasCreator = false;
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(CREATOR_FLAG_KEY);
+    clearInterval(pollingTimer);
+    donationSnapshot = '';
     if (echoChannel && window.Echo) {
         try { window.Echo.leave(echoChannel.name); } catch (_) {}
         echoChannel = null;
@@ -309,8 +313,20 @@ function setRtStatus(label, online) {
     if (ovText) ovText.textContent = label;
 }
 
+// Without a WebSocket server (Reverb) the dashboard refreshes donations on a timer instead.
+function startDonationPolling() {
+    clearInterval(pollingTimer);
+    pollingTimer = setInterval(() => {
+        const live = window.Echo?.connector?.pusher?.connection?.state === 'connected';
+        if (!live && !document.hidden && token && hasCreator) loadDonations(donationPage, { silent: true });
+    }, 10000);
+    if (!window.Echo) setRtStatus('Otomatis 10 dtk', true);
+}
+
 function connectRealtime() {
-    if (!window.Echo || !creatorInfo) return;
+    if (!creatorInfo) return;
+    startDonationPolling();
+    if (!window.Echo) return;
     try {
         window.Echo.connector.options.authEndpoint = API_BASE + '/broadcasting/auth';
         window.Echo.connector.options.auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } };
@@ -411,10 +427,10 @@ async function loadMe() {
     populateSettingsForm();
 }
 
-async function loadDonations(page = donationPage) {
+async function loadDonations(page = donationPage, opts = {}) {
     if (donationsLoading) return;
     donationsLoading = true;
-    setDonationViewState('loading');
+    if (!opts.silent) setDonationViewState('loading');
     try {
         const params = new URLSearchParams({ page: String(Math.max(1, Number(page) || 1)) });
         if (donationFilters.status) params.set('status', donationFilters.status);
@@ -422,6 +438,15 @@ async function loadDonations(page = donationPage) {
         const data = await api(`creator/donations?${params.toString()}`);
         const rows = Array.isArray(data.data) ? data.data : [];
         donationPage = Number(data.current_page || 1);
+
+        // Background refresh: leave the table alone (and any playing audio) unless something changed.
+        const snapshot = JSON.stringify([rows.map((x) => [x.id, x.status]), data.summary]);
+        const changed = snapshot !== donationSnapshot;
+        donationSnapshot = snapshot;
+        if (opts.silent) {
+            if (!changed) return;
+            loadWallet(walletPage, { notifyError: false });
+        }
 
         document.getElementById('overlayUrl').value = data.overlay_url || document.getElementById('overlayUrl').value;
         if (data.summary?.balance !== undefined) {
@@ -488,7 +513,7 @@ async function loadDonations(page = donationPage) {
         renderPaginator('donation', data, loadDonations, false);
         setDonationViewState('ready');
     } catch (err) {
-        setDonationViewState('error', err.status ? `HTTP ${err.status}: ${err.message}` : err.message);
+        if (!opts.silent) setDonationViewState('error', err.status ? `HTTP ${err.status}: ${err.message}` : err.message);
     } finally { donationsLoading = false; }
 }
 
