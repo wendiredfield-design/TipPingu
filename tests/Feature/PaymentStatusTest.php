@@ -9,6 +9,7 @@ use App\Models\Donation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
@@ -136,6 +137,23 @@ class PaymentStatusTest extends TestCase
         $this->getJson('/api/donations/'.$this->donation->order_id)->assertJsonPath('status', 'pending');
 
         Http::assertSentCount(1);
+    }
+
+    public function test_status_endpoint_stays_available_when_cache_is_unavailable(): void
+    {
+        $cacheDriver = app('cache')->driver();
+        Cache::shouldReceive('driver')->andReturn($cacheDriver);
+        Cache::shouldReceive('add')->once()->andThrow(new \RuntimeException('Cache unavailable'));
+        Log::spy();
+
+        $this->getJson('/api/donations/'.$this->donation->order_id)
+            ->assertOk()
+            ->assertJsonPath('status', 'pending');
+
+        Log::shouldHaveReceived('warning')->withArgs(
+            fn (string $message, array $context = []): bool => $message === 'donation.status_check_failed'
+                && $context['order_id'] === $this->donation->order_id,
+        );
     }
 
     public function test_expire_deny_and_cancel_are_mapped(): void
