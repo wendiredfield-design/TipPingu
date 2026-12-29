@@ -13,7 +13,7 @@ class OverlayControlSkip implements ShouldBroadcast, ShouldDispatchAfterCommit
 {
     use Dispatchable;
 
-    public function __construct(public string $token, public int $id) {}
+    public function __construct(public string $token, public string $id) {}
 
     public function broadcastOn(): Channel
     {

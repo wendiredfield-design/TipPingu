@@ -8,30 +8,54 @@
     <title>Overlay Donasi — TipPingu</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
-        html, body { background: transparent !important; margin: 0; overflow: hidden; }
+        html, body { background: transparent !important; margin: 0; overflow: hidden; width: 100%; height: 100%; }
+        #stage {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            padding: 24px;
+            pointer-events: none;
+        }
+        #stage[data-position="top-left"] { align-items: flex-start; justify-content: flex-start; }
+        #stage[data-position="top-center"] { align-items: flex-start; justify-content: center; }
+        #stage[data-position="top-right"] { align-items: flex-start; justify-content: flex-end; }
+        #stage[data-position="center-left"] { align-items: center; justify-content: flex-start; }
+        #stage[data-position="center"] { align-items: center; justify-content: center; }
+        #stage[data-position="center-right"] { align-items: center; justify-content: flex-end; }
+        #stage[data-position="bottom-left"] { align-items: flex-end; justify-content: flex-start; }
+        #stage[data-position="bottom-center"] { align-items: flex-end; justify-content: center; }
+        #stage[data-position="bottom-right"] { align-items: flex-end; justify-content: flex-end; }
         #box {
-            margin: 24px auto;
-            max-width: 680px;
+            width: max-content;
+            max-width: min(680px, 100%);
             padding: 22px 28px;
             border-radius: 18px;
             background: linear-gradient(160deg, rgba(21, 21, 21, 0.96) 0%, rgba(8, 8, 8, 0.96) 100%);
-            border: 1px solid rgba(227, 38, 54, 0.65);
+            border: 1px solid var(--accent-color, #E32636);
             box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 36px -10px rgba(181, 18, 27, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
             color: #F5F5F5;
             text-align: center;
             opacity: 0;
-            transform: translateY(-28px) scale(0.97);
             transition: opacity 0.35s ease, transform 0.35s ease;
             overflow-wrap: anywhere;
+            pointer-events: auto;
         }
+        #box[data-animation="slide"] { transform: translateY(-28px); }
+        #box[data-animation="fade"] { transform: scale(0.97); }
+        #box[data-animation="bounce"] { transform: translateY(18px) scale(0.94); }
+        #box[data-animation="none"] { transition: none; }
         #box.on { opacity: 1; transform: translateY(0) scale(1); }
+        #box[data-theme="minimal"] {
+            background: rgba(8, 8, 8, 0.76);
+            box-shadow: none;
+        }
         #accentBar {
             height: 3px;
             width: 84px;
             margin: 0 auto 12px;
             border-radius: 9999px;
-            background: linear-gradient(90deg, #B5121B, #E32636, #B5121B);
-            box-shadow: 0 0 14px rgba(227, 38, 54, 0.8);
+            background: var(--accent-color);
+            box-shadow: 0 0 14px var(--accent-color, #E32636);
         }
         #brandRow {
             display: inline-flex;
@@ -45,9 +69,9 @@
             color: #A0A0A0;
         }
         #brandRow img { width: 24px; height: 24px; object-fit: contain; }
-        #headline { font-size: clamp(22px, 3.6vw, 34px); font-weight: 800; color: #F5F5F5; }
-        #headline .amt { color: #E32636; }
-        #message { margin-top: 8px; font-size: clamp(16px, 2.5vw, 24px); color: #E5E5E5; }
+        #headline { font-size: var(--text-size, 28px); font-weight: 800; color: #F5F5F5; }
+        #headline .amt { color: var(--accent-color, #E32636); }
+        #message { margin-top: 8px; font-size: max(16px, calc(var(--text-size, 28px) * 0.75)); color: #E5E5E5; }
         #mediaTag {
             display: inline-block;
             margin-top: 10px;
@@ -60,67 +84,117 @@
             background: rgba(181, 18, 27, 0.25);
             border: 1px solid rgba(227, 38, 54, 0.5);
         }
+        #testTag {
+            display: inline-block;
+            margin-top: 10px;
+            padding: 3px 9px;
+            border-radius: 9999px;
+            background: rgba(227, 38, 54, 0.18);
+            color: #FF8A93;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+        }
     </style>
 </head>
 <body>
-<div id="box" role="status" aria-live="polite">
-    <div id="accentBar"></div>
-    <div id="brandRow">
-        <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
-        <span>TipPingu Alert</span>
+<main id="stage" data-position="{{ $settings['position'] }}">
+    <div id="box" data-theme="{{ $settings['theme'] }}" data-animation="{{ $settings['animation'] }}" role="status" aria-live="polite">
+        <div id="accentBar"></div>
+        <div id="brandRow">
+            <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
+            <span>TipPingu Alert</span>
+        </div>
+        <div id="headline"></div>
+        <div id="message"></div>
+        <div id="mediaTag" hidden></div>
+        <div id="testTag" hidden>TEST ALERT</div>
     </div>
-    <div id="headline"></div>
-    <div id="message"></div>
-    <div id="mediaTag" hidden></div>
-</div>
+</main>
 <audio id="mediaPlayer" hidden></audio>
 <script type="module">
-const token = @json($creator->overlay_token);
-const api = `/api/overlay/${encodeURIComponent(token)}`;
+let settings = @json($settings);
+const preview = @json($preview);
+const token = @json($preview ? null : $creator->overlay_token);
+const api = token ? `/api/overlay/${encodeURIComponent(token)}` : null;
+const stage = document.getElementById('stage');
 const box = document.getElementById('box');
 const headline = document.getElementById('headline');
 const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
+const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
 
 const queue = [];
 const done = new Map();
 let current = null;
 let audio = null;
+let lastPollingWarningAt = 0;
 
-function add(alert, live = false) {
-    if (!alert || typeof alert.id === 'undefined') return;
-    if (live) done.delete(alert.id);
-    if (Date.now() - (done.get(alert.id) || 0) < 30000) return;
+stage.dataset.position = settings.position;
+box.dataset.theme = settings.theme;
+box.dataset.animation = settings.animation;
+box.style.setProperty('--accent-color', settings.accent_color);
+box.style.setProperty('--text-size', `${settings.text_size}px`);
+
+function applySettings(nextSettings) {
+    settings = nextSettings;
+    stage.dataset.position = settings.position;
+    box.dataset.theme = settings.theme;
+    box.dataset.animation = settings.animation;
+    box.style.setProperty('--accent-color', settings.accent_color);
+    box.style.setProperty('--text-size', `${settings.text_size}px`);
+}
+
+function add(alert) {
+    if (!alert || alert.id == null) return;
+    const now = Date.now();
+    for (const [id, completedAt] of done) {
+        if (now - completedAt >= 30000) done.delete(id);
+    }
+    if (now - (done.get(alert.id) || 0) < 30000) return;
     if (current?.id === alert.id || queue.some((q) => q.id === alert.id)) return;
     queue.push(alert);
     next();
 }
 
 function ack(id, state) {
+    if (!api) return;
     fetch(`${api}/ack/${encodeURIComponent(id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ state }),
-    }).catch(() => {});
+    }).then((response) => {
+        if (!response.ok) throw new Error(`Overlay acknowledgement failed (${response.status}).`);
+    }).catch((error) => console.warn('TipPingu overlay acknowledgement failed.', error));
 }
 
 function chime() {
+    if (!settings.sound_enabled || settings.volume === 0) return;
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+        console.warn('TipPingu overlay sound is not supported by this browser.');
+        return;
+    }
+
     try {
-        audio ??= new (window.AudioContext || window.webkitAudioContext)();
-        audio.resume?.();
+        audio ??= new AudioContextConstructor();
+        const resumed = audio.resume?.();
+        resumed?.catch((error) => console.warn('TipPingu overlay audio could not resume.', error));
         [880, 1320].forEach((freq, i) => {
             const o = audio.createOscillator();
             const g = audio.createGain();
             const t = audio.currentTime + i * 0.15;
             o.frequency.value = freq;
-            g.gain.setValueAtTime(0.2, t);
+            g.gain.setValueAtTime(0.2 * (settings.volume / 100), t);
             g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
             o.connect(g).connect(audio.destination);
             o.start(t);
             o.stop(t + 0.5);
         });
-    } catch (_) {}
+    } catch (error) {
+        console.warn('TipPingu overlay sound could not be played.', error);
+    }
 }
 
 function next() {
@@ -128,30 +202,38 @@ function next() {
     const alert = (current = queue.shift());
 
     headline.replaceChildren();
-    headline.append(document.createTextNode(`${alert.name} • `));
-    const amtSpan = document.createElement('span');
-    amtSpan.className = 'amt';
-    amtSpan.textContent = `Rp${Number(alert.amount || 0).toLocaleString('id-ID')}`;
-    headline.append(amtSpan);
+    const headlineParts = [];
+    if (settings.show_name && alert.name) headlineParts.push(document.createTextNode(alert.name));
+    if (settings.show_amount) {
+        const amount = document.createElement('span');
+        amount.className = 'amt';
+        amount.textContent = `Rp${Number(alert.amount || 0).toLocaleString('id-ID')}`;
+        headlineParts.push(amount);
+    }
+    headlineParts.forEach((part, index) => {
+        if (index > 0) headline.append(document.createTextNode(' • '));
+        headline.append(part);
+    });
 
-    message.textContent = alert.message || '';
+    message.hidden = !settings.show_message || !alert.message;
+    message.textContent = settings.show_message ? (alert.message || '') : '';
+    testTag.hidden = !alert.is_test;
 
     const mediaType = alert.media_type || 'text';
-    if (mediaType === 'video_link' && alert.video_url) {
+    if (mediaType === 'video_link') {
         mediaTag.hidden = false;
-        const label = alert.video_provider ? alert.video_provider.toUpperCase() : 'VIDEO';
-        mediaTag.textContent = `Lampiran ${label}`;
+        mediaTag.textContent = 'Lampiran video';
     } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
         mediaTag.hidden = false;
         mediaTag.textContent = mediaType === 'voice_note'
             ? 'Voice Note'
-            : `Audio: ${alert.media.original_name || 'Musik'}`;
+            : 'Audio';
     } else {
         mediaTag.hidden = true;
     }
 
     box.classList.add('on');
-    ack(alert.id, 'playing');
+    if (!alert.is_test) ack(alert.id, 'playing');
     chime();
 
     const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url);
@@ -163,24 +245,46 @@ function next() {
         if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
+    const duration = Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
     alert.timers = [
-        setTimeout(() => { waited = true; finish(); }, 7000),
-        setTimeout(() => current === alert && end(true), 45000),
+        setTimeout(() => { waited = true; finish(); }, duration),
+        setTimeout(() => current === alert && end(true), duration + 5000),
     ];
 
     if (hasAudioMedia) {
         mediaPlayer.src = alert.media.url;
         mediaPlayer.onended = () => { mediaDone = true; finish(); };
-        mediaPlayer.onerror = () => { mediaDone = true; finish(); };
+        mediaPlayer.onerror = () => {
+            console.warn('TipPingu overlay media could not be loaded.');
+            mediaDone = true;
+            finish();
+        };
         setTimeout(() => {
             if (current !== alert) return;
-            mediaPlayer.play().catch(() => { mediaDone = true; finish(); });
+            mediaPlayer.play().catch((error) => {
+                console.warn('TipPingu overlay media could not be played.', error);
+                mediaDone = true;
+                finish();
+            });
         }, 750);
     } else if (!spoken) {
-        const u = new SpeechSynthesisUtterance(`${alert.name} memberi ${alert.amount} rupiah. ${alert.message || ''}`);
+        const speechParts = [];
+        if (settings.show_name && alert.name) speechParts.push(alert.name);
+        if (settings.show_amount) speechParts.push(`${Number(alert.amount || 0).toLocaleString('id-ID')} rupiah`);
+        if (settings.show_message && alert.message) speechParts.push(alert.message);
+        const u = new SpeechSynthesisUtterance(speechParts.join('. '));
         u.lang = 'id-ID';
         u.onend = u.onerror = () => { spoken = true; finish(); };
-        setTimeout(() => current === alert && window.speechSynthesis.speak(u), 700);
+        setTimeout(() => {
+            if (current !== alert) return;
+            try {
+                window.speechSynthesis.speak(u);
+            } catch (error) {
+                console.warn('TipPingu overlay text-to-speech could not be played.', error);
+                spoken = true;
+                finish();
+            }
+        }, 700);
     }
 }
 
@@ -189,32 +293,73 @@ function end(played) {
     const alert = current;
     current = null;
     alert.timers.forEach(clearTimeout);
-    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    try {
+        window.speechSynthesis?.cancel();
+    } catch (error) {
+        console.warn('TipPingu overlay text-to-speech could not be stopped.', error);
+    }
     try {
         mediaPlayer.pause();
         mediaPlayer.removeAttribute('src');
-    } catch (_) {}
+    } catch (error) {
+        console.warn('TipPingu overlay media could not be stopped.', error);
+    }
     box.classList.remove('on');
     done.set(alert.id, Date.now());
-    if (played) ack(alert.id, 'played');
+    if (played && !alert.is_test) ack(alert.id, 'played');
     setTimeout(next, 600);
 }
 
+function reportPollingFailure(error) {
+    const now = Date.now();
+    if (now - lastPollingWarningAt < 30000) return;
+    lastPollingWarningAt = now;
+    console.warn('TipPingu overlay polling failed; it will retry.', error);
+}
+
 function sync() {
+    if (!api) return;
     fetch(`${api}/pending`, { headers: { Accept: 'application/json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((r) => r?.data?.forEach((a) => add(a, false)))
-        .catch(() => {});
+        .then((r) => {
+            if (!r.ok) throw new Error(`Overlay polling returned HTTP ${r.status}.`);
+            return r.json();
+        })
+        .then((r) => {
+            if (r.settings) applySettings(r.settings);
+            if (!settings.enabled) {
+                queue.length = 0;
+                if (current) end(false);
+                return;
+            }
+            const skipped = new Set((r.skipped_ids || []).map(String));
+            for (let i = queue.length - 1; i >= 0; i--) {
+                if (skipped.has(String(queue[i].id))) queue.splice(i, 1);
+            }
+            if (current && skipped.has(String(current.id))) end(false);
+            r.data?.forEach(add);
+            if (r.test_alert) add(r.test_alert);
+        })
+        .catch(reportPollingFailure);
 }
 
 // Subscribe via Laravel Echo + Reverb bundled by Vite
-if (window.Echo) {
+if (preview) {
+    add({
+        id: 'preview',
+        name: 'Donatur Contoh',
+        amount: 25000,
+        message: 'Terima kasih atas dukungannya!',
+        media_type: 'text',
+        is_test: true,
+    });
+} else if (token && window.Echo) {
     const channel = window.Echo.channel(`overlay.${token}`);
-    channel.listen('.alert', (a) => add(a, true));
+    channel.listen('.alert', add);
+    channel.listen('.test-alert', add);
     channel.listen('.skip', ({ id }) => {
-        const i = queue.findIndex((q) => q.id === id);
+        const i = queue.findIndex((q) => String(q.id) === String(id));
         if (i > -1) queue.splice(i, 1);
-        if (current?.id === id) end(false);
+        if (String(current?.id) === String(id)) end(false);
     });
 
     const conn = window.Echo.connector?.pusher?.connection;
@@ -234,8 +379,10 @@ if (window.Echo) {
     }
 }
 
-setInterval(sync, 20000);
-sync();
+if (!preview) {
+    setInterval(sync, 20000);
+    sync();
+}
 </script>
 </body>
 </html>

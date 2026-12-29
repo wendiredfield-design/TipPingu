@@ -8,30 +8,81 @@ use App\Events\DonationAlertDispatched;
 use App\Models\Creator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 
 class OverlayController
 {
-    public function pending(string $token): JsonResponse
+    public function health(string $token): JsonResponse
     {
-        $items = $this->creator($token)->overlayQueues()
-            ->whereIn('state', ['queued', 'playing'])
-            ->whereHas('donation.creator')
-            ->with(['donation.creator', 'donation.mediaAsset'])
-            ->oldest('id')
-            ->limit(20)
-            ->get()
-            ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
+        $this->creator($token);
 
-        return response()->json(['data' => $items])->header('Cache-Control', 'no-store, private');
+        return response()->json(['status' => 'ok'])
+            ->header('Cache-Control', 'no-store, private');
     }
 
-    public function ack(Request $request, string $token, int $id): JsonResponse
+    public function show(Request $request, string $token): Response
+    {
+        $creator = $this->creator($token);
+
+        return response()
+            ->view('overlay', [
+                'creator' => $creator,
+                'settings' => $creator->overlaySettings(),
+                'preview' => $request->boolean('preview'),
+            ])
+            ->header('Cache-Control', 'no-store, private')
+            ->header('Referrer-Policy', 'no-referrer');
+    }
+
+    public function pending(string $token): JsonResponse
+    {
+        $creator = $this->creator($token);
+        $settings = $creator->overlaySettings();
+        $items = collect();
+
+        if ($settings['enabled']) {
+            $items = $creator->overlayQueues()
+                ->whereIn('state', ['queued', 'playing'])
+                ->whereHas('donation', fn ($query) => $query
+                    ->where('status', 'paid')
+                    ->where('requested_amount', '>=', $settings['minimum_amount']))
+                ->whereHas('donation.creator')
+                ->with(['donation.creator', 'donation.mediaAsset', 'donation.overlayQueue'])
+                ->oldest('id')
+                ->limit(20)
+                ->get()
+                ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
+        }
+
+        $skippedIds = $creator->overlayQueues()
+            ->where('state', 'skipped')
+            ->where('updated_at', '>=', now()->subMinutes(5))
+            ->latest('updated_at')
+            ->limit(50)
+            ->pluck('public_id');
+        $testAlert = $settings['enabled']
+            ? Cache::get($this->testAlertCacheKey($creator))
+            : null;
+
+        return response()->json([
+            'data' => $items,
+            'skipped_ids' => $skippedIds,
+            'test_alert' => $testAlert,
+            'settings' => $settings,
+        ])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function ack(Request $request, string $token, string $id): JsonResponse
     {
         $state = $request->validate(['state' => ['required', 'in:playing,played']])['state'];
         $creator = $this->creator($token);
 
-        $item = $creator->overlayQueues()->where('donation_id', $id)->first();
+        $query = $creator->overlayQueues();
+        $item = ctype_digit($id)
+            ? $query->where('donation_id', (int) $id)->first()
+            : $query->where('public_id', $id)->first();
         abort_unless($item !== null, 404);
 
         if (in_array($item->state->value, ['queued', 'playing'], true)) {
@@ -46,8 +97,13 @@ class OverlayController
 
     private function creator(string $token): Creator
     {
-        abort_unless(Str::isUuid($token), 404);
+        abort_unless(preg_match('/^(?:[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/', $token) === 1, 404);
 
-        return Creator::where('overlay_token', $token)->firstOrFail();
+        return Creator::where('overlay_token_hash', hash('sha256', $token))->firstOrFail();
+    }
+
+    private function testAlertCacheKey(Creator $creator): string
+    {
+        return 'overlay:test-alert:'.hash('sha256', (string) $creator->overlay_token);
     }
 }

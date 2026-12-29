@@ -33,19 +33,16 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
 
     public static function payload(Donation $d): array
     {
-        $d->loadMissing('mediaAsset', 'creator');
+        $d->loadMissing('mediaAsset', 'creator', 'overlayQueue');
 
         return [
-            'id' => $d->id,
+            'id' => $d->overlayQueue?->public_id,
             'name' => $d->donor_name,
             'amount' => (int) $d->gross_amount,
             'message' => (string) $d->message,
             'tts' => $d->creator->tts_enabled,
             'media_type' => $d->media_type ?: 'text',
-            'video_url' => $d->video_url,
-            'video_provider' => $d->video_provider,
-            'video_embed_url' => $d->video_embed_url,
-            'media' => $d->mediaAsset?->toPublicArray(30),
+            'media' => $d->mediaAsset ? ['url' => $d->mediaAsset->signedUrl(30)] : null,
         ];
     }
 }

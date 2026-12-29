@@ -29,6 +29,10 @@ let adminPayoutActionSubmitting = false;
 let echoChannel = null;
 let pollingTimer = null;
 let donationSnapshot = '';
+let overlaySettingsLoaded = false;
+let overlaySettingsLoading = false;
+let overlayHealthInterval = null;
+let overlayApiStatus = 'checking';
 let walletPage = 1;
 let walletLastPage = 1;
 let walletPrevUrl = null;
@@ -51,7 +55,7 @@ const TAB_TITLES = {
     donations: 'Riwayat Donasi',
     wallet: 'Wallet & Liability',
     payouts: 'Payout',
-    overlay: 'OBS Overlay',
+    overlay: 'Streaming Overlay',
     support: 'Customer Service',
     profile: 'Profil Pengguna',
     settings: 'Pengaturan Akun',
@@ -218,6 +222,51 @@ async function api(path, options = {}) {
     return data;
 }
 
+function fillOverlaySettingsForm(settings) {
+    document.getElementById('overlayEnabled').checked = Boolean(settings.enabled);
+    document.getElementById('overlayDuration').value = settings.alert_duration;
+    document.getElementById('overlayMinimum').value = settings.minimum_amount;
+    document.getElementById('overlayPosition').value = settings.position;
+    document.getElementById('overlayTheme').value = settings.theme;
+    document.getElementById('overlayTextSize').value = settings.text_size;
+    document.getElementById('overlayColor').value = settings.accent_color;
+    document.getElementById('overlayAnimation').value = settings.animation;
+    document.getElementById('overlayShowName').checked = Boolean(settings.show_name);
+    document.getElementById('overlayShowAmount').checked = Boolean(settings.show_amount);
+    document.getElementById('overlayShowMessage').checked = Boolean(settings.show_message);
+    document.getElementById('overlaySoundEnabled').checked = Boolean(settings.sound_enabled);
+    document.getElementById('overlayVolume').value = settings.volume;
+}
+
+function refreshOverlayPreview() {
+    const url = document.getElementById('overlayUrl').value;
+    const preview = document.getElementById('overlayPreview');
+    preview.src = url ? `${url}?preview=1&refresh=${Date.now()}` : 'about:blank';
+}
+
+async function loadOverlaySettings(force = false) {
+    if (overlaySettingsLoading || (overlaySettingsLoaded && !force)) return;
+    overlaySettingsLoading = true;
+    const loading = document.getElementById('overlaySettingsLoading');
+    const error = document.getElementById('overlaySettingsError');
+    loading.hidden = false;
+    error.hidden = true;
+    try {
+        const data = await api('creator/overlay/settings');
+        fillOverlaySettingsForm(data.settings);
+        document.getElementById('overlayUrl').value = data.overlay_url || creatorInfo?.overlay_url || '';
+        overlaySettingsLoaded = true;
+        refreshOverlayPreview();
+    } catch (err) {
+        error.textContent = err.message || 'Pengaturan overlay gagal dimuat.';
+        error.hidden = false;
+    } finally {
+        loading.hidden = true;
+        overlaySettingsLoading = false;
+        updateOverlayConnectionStatus();
+    }
+}
+
 function updateNavbarProfile() {
     const box = document.getElementById('skNavProfile');
     if (!box) return;
@@ -275,6 +324,13 @@ function switchTab(tab) {
     if (tab === 'support') loadCsTickets();
     if (tab === 'profile') populateProfileForm();
     if (tab === 'settings') populateSettingsForm();
+    if (tab === 'overlay') {
+        loadOverlaySettings();
+        startOverlayHealthPolling();
+    } else {
+        clearInterval(overlayHealthInterval);
+        overlayHealthInterval = null;
+    }
 }
 
 function clearSession() {
@@ -286,6 +342,8 @@ function clearSession() {
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(CREATOR_FLAG_KEY);
     clearInterval(pollingTimer);
+    clearInterval(overlayHealthInterval);
+    overlayHealthInterval = null;
     donationSnapshot = '';
     if (echoChannel && window.Echo) {
         try { window.Echo.leave(echoChannel.name); } catch (_) {}
@@ -311,6 +369,60 @@ function setRtStatus(label, online) {
     const ovText = document.getElementById('overviewRtText');
     if (ovDot) ovDot.className = 'h-2.5 w-2.5 rounded-full ' + (online ? 'bg-sk-red-bright' : 'bg-sk-muted');
     if (ovText) ovText.textContent = label;
+    updateOverlayConnectionStatus();
+}
+
+function updateOverlayConnectionStatus() {
+    const status = document.getElementById('overlayConnectionStatus');
+    if (!status) return;
+    const state = window.Echo?.connector?.pusher?.connection?.state;
+    if (overlayApiStatus !== 'online') {
+        status.textContent = overlayApiStatus === 'checking'
+            ? 'Memeriksa koneksi overlay...'
+            : `Polling overlay gagal (${overlayApiStatus})`;
+        status.className = overlayApiStatus === 'checking'
+            ? 'rounded-full border border-sk-border px-2.5 py-1 text-xs text-sk-secondary'
+            : 'rounded-full border border-sk-danger/45 px-2.5 py-1 text-xs text-[#FF8A93]';
+    } else if (state === 'connected') {
+        status.textContent = 'Reverb terhubung · polling aktif';
+        status.className = 'rounded-full border border-emerald-500/40 px-2.5 py-1 text-xs text-emerald-300';
+    } else {
+        status.textContent = state ? `Polling aktif · Reverb ${state}` : 'Polling aktif · Reverb tidak tersedia';
+        status.className = 'rounded-full border border-sk-pending/40 px-2.5 py-1 text-xs text-[#FDE047]';
+    }
+}
+
+async function checkOverlayHealth() {
+    const url = document.getElementById('overlayUrl').value;
+    const match = url.match(/\/overlay\/([a-f0-9]{64}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/);
+    if (!match) {
+        overlayApiStatus = 'URL tidak valid';
+        updateOverlayConnectionStatus();
+        return;
+    }
+
+    try {
+        const response = await fetch(`${window.location.origin}/api/overlay/${encodeURIComponent(match[1])}/health`, {
+            headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+            overlayApiStatus = String(response.status);
+        } else {
+            overlayApiStatus = 'online';
+        }
+    } catch (error) {
+        overlayApiStatus = 'offline';
+        console.warn('TipPingu overlay health check failed.', error);
+    }
+    updateOverlayConnectionStatus();
+}
+
+function startOverlayHealthPolling() {
+    clearInterval(overlayHealthInterval);
+    overlayApiStatus = 'checking';
+    updateOverlayConnectionStatus();
+    checkOverlayHealth();
+    overlayHealthInterval = setInterval(checkOverlayHealth, 30000);
 }
 
 // Without a WebSocket server (Reverb) the dashboard refreshes donations on a timer instead.
@@ -321,6 +433,7 @@ function startDonationPolling() {
         if (!live && !document.hidden && token && hasCreator) loadDonations(donationPage, { silent: true });
     }, 10000);
     if (!window.Echo) setRtStatus('Otomatis 10 dtk', true);
+    updateOverlayConnectionStatus();
 }
 
 function connectRealtime() {
@@ -1156,6 +1269,55 @@ document.getElementById('adminApplyFilterBtn').onclick = () => { adminPayoutFilt
 document.getElementById('adminPayoutRetryBtn').onclick = () => loadAdminPayouts(adminPayoutPage);
 document.getElementById('adminPayoutActionForm').addEventListener('submit', submitAdminPayoutAction);
 
+document.getElementById('overlaySettingsForm').onsubmit = async (event) => {
+    event.preventDefault();
+    const button = document.getElementById('saveOverlaySettingsBtn');
+    const error = document.getElementById('overlaySettingsError');
+    const settings = {
+        enabled: document.getElementById('overlayEnabled').checked,
+        alert_duration: Number(document.getElementById('overlayDuration').value),
+        minimum_amount: Number(document.getElementById('overlayMinimum').value),
+        position: document.getElementById('overlayPosition').value,
+        theme: document.getElementById('overlayTheme').value,
+        text_size: Number(document.getElementById('overlayTextSize').value),
+        accent_color: document.getElementById('overlayColor').value,
+        animation: document.getElementById('overlayAnimation').value,
+        show_name: document.getElementById('overlayShowName').checked,
+        show_amount: document.getElementById('overlayShowAmount').checked,
+        show_message: document.getElementById('overlayShowMessage').checked,
+        sound_enabled: document.getElementById('overlaySoundEnabled').checked,
+        volume: Number(document.getElementById('overlayVolume').value),
+    };
+    button.disabled = true;
+    error.hidden = true;
+    try {
+        const data = await api('creator/overlay/settings', { method: 'PATCH', body: JSON.stringify(settings) });
+        fillOverlaySettingsForm(data.settings);
+        overlaySettingsLoaded = true;
+        refreshOverlayPreview();
+        notify(data.message || 'Pengaturan overlay berhasil disimpan.', 'success');
+    } catch (err) {
+        error.textContent = err.message || 'Pengaturan overlay gagal disimpan.';
+        error.hidden = false;
+    } finally {
+        button.disabled = false;
+    }
+};
+
+document.getElementById('testOverlayAlertBtn').onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const data = await api('creator/overlay/test-alert', { method: 'POST' });
+        notify(data.message || 'Test alert dikirim.', 'success');
+    } catch (err) {
+        notify(err.message || 'Test alert gagal dikirim.', 'error');
+    } finally {
+        button.disabled = false;
+    }
+};
+document.getElementById('refreshOverlayPreviewBtn').onclick = refreshOverlayPreview;
+
 document.getElementById('copyDonateBtn').onclick = async () => {
     try { await navigator.clipboard.writeText(document.getElementById('donateUrl').value); notify('URL donasi disalin.', 'success'); }
     catch (_) { notify('Gagal menyalin URL.', 'error'); }
@@ -1179,7 +1341,10 @@ document.getElementById('regenBtn').onclick = async (e) => {
     try {
         const d = await api('creator/overlay/regenerate-token', { method: 'POST' });
         document.getElementById('overlayUrl').value = d.overlay_url || '';
-        notify('Token overlay baru dibuat. Perbarui di OBS.', 'success');
+        if (creatorInfo) creatorInfo.overlay_url = d.overlay_url || '';
+        refreshOverlayPreview();
+        checkOverlayHealth();
+        notify('Token baru dibuat dan URL sebelumnya dinonaktifkan. Perbarui di aplikasi streaming.', 'success');
     } catch (err) { notify(err.message, 'error'); }
     finally { btn.disabled = false; btn.textContent = 'Ganti Token'; }
 };

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\DonationController;
 use App\Http\Controllers\ForumController;
 use App\Http\Controllers\MediaController;
+use App\Http\Controllers\OverlayController;
 use App\Http\Controllers\PasswordResetController;
 use App\Models\Creator;
 use App\Models\Donation;
@@ -64,10 +65,11 @@ Route::get('donasi/{orderId}', function (string $orderId) {
 Route::post('donations', [DonationController::class, 'store'])
     ->middleware('throttle:10,1,donations')
     ->name('donations.store');
-Route::get('overlay/{token}', fn (string $token) => response()
-    ->view('overlay', ['creator' => Creator::where('overlay_token', $token)->firstOrFail()])
-    ->header('Cache-Control', 'no-store, private'))
-    ->whereUuid('token');
+Route::get('overlay/{token}', [OverlayController::class, 'show'])
+    ->middleware('throttle:60,1,overlay_page')
+    ->name('overlay.show')
+    ->where('token', '[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}');
+Route::view('panduan-overlay', 'overlay-guide')->name('overlay.guide');
 
 // Protected media streaming (valid signed URL or authorized session)
 Route::get('media/{media:uuid}', [MediaController::class, 'show'])

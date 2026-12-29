@@ -10,6 +10,7 @@ use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -49,6 +50,7 @@ class CreatorTest extends TestCase
             'status' => 'paid',
             'paid_at' => now(),
         ])->save();
+        $paidA->overlayQueue()->create(['creator_id' => $creatorA->id, 'state' => 'played']);
 
         $pendingA = $creatorA->donations()->make([
             'order_id' => '01J00000000000000000000002',
@@ -83,8 +85,10 @@ class CreatorTest extends TestCase
         // IDOR check: Creator A cannot replay Creator B's donation
         $this->postJson("/api/creator/overlay/replay/{$paidB->id}")->assertNotFound();
 
-        // Creator A can replay own paid donation
+        // Creator A can replay own paid donation with a new public alert id
+        $originalPublicId = $paidA->overlayQueue()->first()->public_id;
         $this->postJson("/api/creator/overlay/replay/{$paidA->id}")->assertOk();
+        $this->assertNotSame($originalPublicId, $paidA->overlayQueue()->first()->public_id);
         Event::assertDispatched(DonationAlertDispatched::class);
     }
 
@@ -115,7 +119,14 @@ class CreatorTest extends TestCase
         $res = $this->postJson('/api/creator/overlay/regenerate-token')->assertOk();
         $creator->refresh();
         $this->assertNotSame($oldToken, $creator->overlay_token);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $creator->overlay_token);
+        $storedCreator = DB::table('creators')->where('id', $creator->id)->first();
+        $this->assertSame(hash('sha256', $creator->overlay_token), $storedCreator->overlay_token_hash);
+        $this->assertNotSame($creator->overlay_token, $storedCreator->overlay_token);
+        $this->assertNotSame($creator->overlay_token, $storedCreator->overlay_token_encrypted);
         $this->assertStringContainsString($creator->overlay_token, $res->json('overlay_url'));
+        $this->get("/overlay/{$oldToken}")->assertNotFound();
+        $this->getJson("/api/overlay/{$oldToken}/pending")->assertNotFound();
     }
 
     public function test_token_without_overlay_ability_is_forbidden(): void

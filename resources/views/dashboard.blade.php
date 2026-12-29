@@ -461,7 +461,7 @@
             </div>
         </div>
 
-        <!-- TAB: OBS OVERLAY -->
+        <!-- TAB: STREAMING OVERLAY -->
         <div id="panel-overlay" hidden class="space-y-4">
             <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <section class="sk-card space-y-3 p-5">
@@ -477,8 +477,8 @@
 
                 <section class="sk-card space-y-3 p-5">
                     <div>
-                        <h3 class="text-sm font-semibold text-sk-text">URL Overlay OBS / TikTok LIVE</h3>
-                        <p class="mt-0.5 text-xs text-sk-secondary">Rahasiakan URL ini. Gunakan sebagai Browser Source.</p>
+                        <h3 class="text-sm font-semibold text-sk-text">URL Overlay Browser Source</h3>
+                        <p class="mt-0.5 text-xs text-sk-secondary">Rahasiakan URL ini. Tambahkan sebagai Browser Source jika aplikasi streaming Anda mendukungnya; kompatibilitas tiap aplikasi belum diuji.</p>
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <input id="overlayUrl" type="text" readonly class="sk-input min-w-0 flex-1 font-mono text-xs">
@@ -487,6 +487,83 @@
                     <div class="flex flex-wrap gap-2 pt-1">
                         <x-button id="skipBtn" variant="secondary" size="sm">Skip Alert</x-button>
                         <x-button id="regenBtn" variant="danger" size="sm">Ganti Token</x-button>
+                    </div>
+                    <p class="text-xs text-sk-muted">Mengganti token langsung menonaktifkan URL lama. Jangan bagikan URL overlay kepada siapa pun.</p>
+                </section>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <section class="sk-card space-y-4 p-5">
+                    <div>
+                        <h3 class="text-sm font-semibold text-sk-text">Pengaturan Tampilan</h3>
+                        <p class="mt-1 text-xs text-sk-secondary">Perubahan berlaku pada alert berikutnya dan tidak mengubah transaksi donasi.</p>
+                    </div>
+                    <div id="overlaySettingsLoading" hidden><x-loading-state label="Memuat pengaturan overlay..." /></div>
+                    <div id="overlaySettingsError" role="alert" hidden class="rounded-xl border border-sk-danger/40 bg-sk-red/15 p-3 text-sm text-[#FF8A93]"></div>
+                    <form id="overlaySettingsForm" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label class="flex items-center gap-2 text-sm text-sk-text sm:col-span-2">
+                            <input id="overlayEnabled" type="checkbox" class="accent-[#E32636]">
+                            Aktifkan alert overlay
+                        </label>
+                        <label class="text-xs text-sk-secondary">Durasi alert (detik)
+                            <input id="overlayDuration" type="number" min="5" max="60" required class="sk-input mt-1">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Nominal minimum (Rp)
+                            <input id="overlayMinimum" type="number" min="1000" max="10000000" step="1000" required class="sk-input mt-1">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Posisi notifikasi
+                            <select id="overlayPosition" class="sk-input mt-1">
+                                <option value="top-left">Kiri atas</option><option value="top-center">Tengah atas</option><option value="top-right">Kanan atas</option>
+                                <option value="center-left">Kiri tengah</option><option value="center">Tengah</option><option value="center-right">Kanan tengah</option>
+                                <option value="bottom-left">Kiri bawah</option><option value="bottom-center">Tengah bawah</option><option value="bottom-right">Kanan bawah</option>
+                            </select>
+                        </label>
+                        <label class="text-xs text-sk-secondary">Tema
+                            <select id="overlayTheme" class="sk-input mt-1"><option value="metallic">Metallic</option><option value="minimal">Minimal</option></select>
+                        </label>
+                        <label class="text-xs text-sk-secondary">Ukuran teks (px)
+                            <input id="overlayTextSize" type="number" min="16" max="48" required class="sk-input mt-1">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Warna aksen
+                            <input id="overlayColor" type="color" class="sk-input mt-1 h-10 p-1">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Animasi
+                            <select id="overlayAnimation" class="sk-input mt-1">
+                                <option value="slide">Slide</option><option value="fade">Fade</option><option value="bounce">Bounce</option><option value="none">Tanpa animasi</option>
+                            </select>
+                        </label>
+                        <fieldset class="space-y-2 text-sm text-sk-text sm:col-span-2">
+                            <legend class="mb-1 text-xs text-sk-secondary">Informasi yang ditampilkan</legend>
+                            <label class="mr-4 inline-flex items-center gap-2"><input id="overlayShowName" type="checkbox" class="accent-[#E32636]">Nama</label>
+                            <label class="mr-4 inline-flex items-center gap-2"><input id="overlayShowAmount" type="checkbox" class="accent-[#E32636]">Nominal</label>
+                            <label class="inline-flex items-center gap-2"><input id="overlayShowMessage" type="checkbox" class="accent-[#E32636]">Pesan</label>
+                        </fieldset>
+                        <label class="flex items-center gap-2 text-sm text-sk-text sm:col-span-2">
+                            <input id="overlaySoundEnabled" type="checkbox" class="accent-[#E32636]">
+                            Efek suara
+                        </label>
+                        <label class="text-xs text-sk-secondary sm:col-span-2">Volume suara (%)
+                            <input id="overlayVolume" type="range" min="0" max="100" class="mt-2 w-full accent-[#E32636]">
+                        </label>
+                        <div class="flex flex-wrap gap-2 sm:col-span-2">
+                            <x-button id="saveOverlaySettingsBtn" type="submit">Simpan Pengaturan</x-button>
+                            <x-button id="testOverlayAlertBtn" type="button" variant="secondary">Kirim Test Alert</x-button>
+                        </div>
+                    </form>
+                </section>
+
+                <section class="sk-card space-y-4 p-5">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h3 class="text-sm font-semibold text-sk-text">Pratinjau Overlay</h3>
+                            <p class="mt-1 text-xs text-sk-secondary">Contoh lokal; bukan transaksi dan tidak memengaruhi pendapatan.</p>
+                        </div>
+                        <span id="overlayConnectionStatus" role="status" class="rounded-full border border-sk-border px-2.5 py-1 text-xs text-sk-secondary">Memeriksa koneksi...</span>
+                    </div>
+                    <iframe id="overlayPreview" title="Pratinjau tampilan alert TipPingu" src="about:blank" class="aspect-video w-full rounded-xl border border-sk-border bg-black" loading="lazy"></iframe>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <a href="{{ route('overlay.guide') }}" class="text-sm font-medium text-[#FF8A93] hover:underline">Panduan pemasangan per aplikasi</a>
+                        <x-button id="refreshOverlayPreviewBtn" type="button" variant="secondary" size="sm">Muat Ulang Pratinjau</x-button>
                     </div>
                 </section>
             </div>

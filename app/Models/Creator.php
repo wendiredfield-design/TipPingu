@@ -8,29 +8,83 @@ use App\Enums\FeeBearer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
 class Creator extends Model
 {
     protected $fillable = ['user_id', 'username', 'display_name', 'min_amount', 'max_message_length', 'tts_enabled', 'fee_bearer'];
 
-    protected $hidden = ['overlay_token'];
+    protected $hidden = ['overlay_token', 'overlay_token_hash', 'overlay_token_encrypted'];
+
+    public const DEFAULT_OVERLAY_SETTINGS = [
+        'enabled' => true,
+        'alert_duration' => 12,
+        'minimum_amount' => 1000,
+        'position' => 'center',
+        'text_size' => 28,
+        'accent_color' => '#E32636',
+        'theme' => 'metallic',
+        'show_name' => true,
+        'show_amount' => true,
+        'show_message' => true,
+        'sound_enabled' => true,
+        'animation' => 'slide',
+        'volume' => 70,
+    ];
 
     protected static function booted(): void
     {
         static::creating(function (Creator $creator): void {
-            $creator->overlay_token ??= (string) Str::uuid();
+            if (empty($creator->attributes['overlay_token_hash'])) {
+                $creator->overlay_token = bin2hex(random_bytes(32));
+            }
         });
     }
 
     protected function casts(): array
     {
         return [
+            'overlay_settings' => 'array',
             'min_amount' => 'decimal:2',
             'max_message_length' => 'integer',
             'tts_enabled' => 'boolean',
             'fee_bearer' => FeeBearer::class,
         ];
+    }
+
+    public function getOverlayTokenAttribute(): ?string
+    {
+        $encrypted = $this->attributes['overlay_token_encrypted'] ?? null;
+        if (is_string($encrypted) && $encrypted !== '') {
+            return Crypt::decryptString($encrypted);
+        }
+
+        $legacyToken = $this->attributes['overlay_token'] ?? null;
+
+        return is_string($legacyToken) ? $legacyToken : null;
+    }
+
+    public function setOverlayTokenAttribute(string $token): void
+    {
+        if (preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
+            throw new \InvalidArgumentException('Token overlay harus berupa token acak 256-bit.');
+        }
+
+        $this->attributes['overlay_token'] = (string) Str::uuid();
+        $this->attributes['overlay_token_hash'] = hash('sha256', $token);
+        $this->attributes['overlay_token_encrypted'] = Crypt::encryptString($token);
+    }
+
+    /**
+     * @return array<string, bool|int|string>
+     */
+    public function overlaySettings(): array
+    {
+        $stored = $this->overlay_settings;
+        $stored = is_array($stored) ? array_intersect_key($stored, self::DEFAULT_OVERLAY_SETTINGS) : [];
+
+        return array_replace(self::DEFAULT_OVERLAY_SETTINGS, $stored);
     }
 
     public function user(): BelongsTo

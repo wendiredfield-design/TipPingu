@@ -7,10 +7,18 @@ namespace App\Models;
 use App\Enums\OverlayState;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class OverlayQueue extends Model
 {
     protected $fillable = ['creator_id', 'donation_id', 'state', 'played_at'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (OverlayQueue $queue): void {
+            $queue->public_id ??= (string) Str::uuid();
+        });
+    }
 
     protected function casts(): array
     {
