@@ -45,6 +45,9 @@
         #box[data-animation="bounce"] { transform: translateY(18px) scale(0.94); }
         #box[data-animation="none"] { transition: none; }
         #box.on { opacity: 1; transform: translateY(0) scale(1); }
+        #box[data-font="sans"] { font-family: ui-sans-serif, system-ui, sans-serif; }
+        #box[data-font="serif"] { font-family: Georgia, "Times New Roman", serif; }
+        #box[data-font="mono"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         #box[data-theme="minimal"] {
             background: rgba(8, 8, 8, 0.76);
             box-shadow: none;
@@ -99,7 +102,7 @@
 </head>
 <body>
 <main id="stage" data-position="{{ $settings['position'] }}">
-    <div id="box" data-theme="{{ $settings['theme'] }}" data-animation="{{ $settings['animation'] }}" role="status" aria-live="polite">
+    <div id="box" data-theme="{{ $settings['theme'] }}" data-font="{{ $settings['font_family'] }}" data-animation="{{ $settings['animation'] }}" role="status" aria-live="polite">
         <div id="accentBar"></div>
         <div id="brandRow">
             <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
@@ -141,6 +144,7 @@ function applySettings(nextSettings) {
     settings = nextSettings;
     stage.dataset.position = settings.position;
     box.dataset.theme = settings.theme;
+    box.dataset.font = settings.font_family;
     box.dataset.animation = settings.animation;
     box.style.setProperty('--accent-color', settings.accent_color);
     box.style.setProperty('--text-size', `${settings.text_size}px`);

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 $clientKey = env('MIDTRANS_CLIENT_KEY');
+$serverKey = env('MIDTRANS_SERVER_KEY');
 $paymentMethods = [
     'qris' => ['label' => 'QRIS', 'payment_type' => 'qris', 'group' => 'QRIS', 'fee_rate' => (string) env('QRIS_MDR_RATE', '0.007')],
     'bank_bca' => ['label' => 'BCA Virtual Account', 'payment_type' => 'bank_transfer', 'bank' => 'bca', 'group' => 'Virtual Account'],
@@ -38,6 +39,8 @@ $paymentMethods = [
 if (
     ! is_string($clientKey)
     || trim($clientKey) === ''
+    || ! is_string($serverKey)
+    || trim($serverKey) === ''
     || ! (bool) env('MIDTRANS_DANA_ENABLED', false)
 ) {
     unset($paymentMethods['dana']);
@@ -46,6 +49,8 @@ if (
 if (
     ! is_string($clientKey)
     || trim($clientKey) === ''
+    || ! is_string($serverKey)
+    || trim($serverKey) === ''
     || ! (bool) env('MIDTRANS_OVO_ENABLED', false)
 ) {
     unset($paymentMethods['ovo']);
@@ -53,7 +58,7 @@ if (
 
 return [
     'mdr_rate' => (string) env('QRIS_MDR_RATE', '0.007'),
-    'server_key' => env('MIDTRANS_SERVER_KEY'),
+    'server_key' => $serverKey,
     'client_key' => $clientKey,
     'base_url' => rtrim((string) env('MIDTRANS_BASE_URL', 'https://api.sandbox.midtrans.com'), '/'),
     'is_production' => (bool) env('MIDTRANS_IS_PRODUCTION', false),

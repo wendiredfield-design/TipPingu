@@ -70,9 +70,14 @@ const fmtDur = (sec) => {
 };
 const fmtSize = (bytes) => !bytes ? '' : (bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1048576).toFixed(2) + ' MB');
 const toast = document.getElementById('toast');
+let lastNotification = { key: null, at: 0 };
 
-function notify(msg, type = 'info') {
+function notify(msg, type = 'info', key = null) {
+    const now = Date.now();
+    if (key && key === lastNotification.key && now - lastNotification.at < 8000) return;
+    lastNotification = { key, at: now };
     toast.hidden = false;
+    toast.dataset.notificationType = type;
     toast.textContent = msg;
     const styles = {
         success: 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300',
@@ -81,6 +86,22 @@ function notify(msg, type = 'info') {
         info: 'border-sk-red-bright/40 bg-sk-card text-sk-text',
     };
     toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (styles[type] || styles.info);
+}
+
+// Status notifications come from backend verification (Reverb event / API), never from browser redirects.
+function notifyDonationStatus(ev) {
+    if (!ev || !ev.status) return;
+    const name = String(ev.donor_name || 'Donatur').slice(0, 50);
+    const amount = fmtRp(ev.gross_amount);
+    const messages = {
+        paid: [`Donasi ${name} (${amount}) berhasil. Alert dikirim ke overlay.`, 'success'],
+        pending: [`Donasi ${name} (${amount}) menunggu konfirmasi pembayaran.`, 'info'],
+        failed: [`Donasi ${name} (${amount}) gagal dibayar.`, 'error'],
+        expired: [`Donasi ${name} (${amount}) kedaluwarsa.`, 'warning'],
+        refunded: [`Donasi ${name} (${amount}) dikembalikan (refund).`, 'info'],
+    };
+    const [message, type] = messages[ev.status] || [`Status donasi ${name}: ${statusLabel(ev.status)}.`, 'info'];
+    notify(message, type, `donation-status-${ev.id || ev.order_id || name}-${ev.status}`);
 }
 
 function statusBadgeClass(status) {
@@ -205,7 +226,14 @@ async function api(path, options = {}) {
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(options.headers || {}),
     };
-    const res = await fetch(API_BASE + '/' + path, { ...options, headers });
+    let res;
+    try {
+        res = await fetch(API_BASE + '/' + path, { ...options, headers });
+    } catch (_) {
+        const err = new Error('Kesalahan koneksi ke server. Periksa jaringan lalu coba lagi.');
+        err.isConnectionError = true;
+        throw err;
+    }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== 'login') {
         const err = new Error(data.message || 'Sesi berakhir, silakan login kembali.');
@@ -228,6 +256,7 @@ function fillOverlaySettingsForm(settings) {
     document.getElementById('overlayMinimum').value = settings.minimum_amount;
     document.getElementById('overlayPosition').value = settings.position;
     document.getElementById('overlayTheme').value = settings.theme;
+    document.getElementById('overlayFont').value = settings.font_family;
     document.getElementById('overlayTextSize').value = settings.text_size;
     document.getElementById('overlayColor').value = settings.accent_color;
     document.getElementById('overlayAnimation').value = settings.animation;
@@ -449,7 +478,7 @@ function connectRealtime() {
         }
         echoChannel = window.Echo.private(`creator.${creatorInfo.id}`);
         echoChannel.listen('.donation.updated', (ev) => {
-            notify(`Donasi ${ev.donor_name} (${fmtRp(ev.gross_amount)}) status: ${ev.status}`, ev.status === 'paid' ? 'success' : 'info');
+            notifyDonationStatus(ev);
             loadDonations();
             loadWallet(1, { notifyError: false });
         });
@@ -1219,7 +1248,8 @@ document.getElementById('loginForm').onsubmit = async (e) => {
         }
         await enterDashboard({ is_admin: Boolean(data.is_admin), has_creator: Boolean(data.creator), user: userInfo });
     } catch (err) {
-        notify(err.message, 'error');
+        const captchaFailed = /CAPTCHA|Turnstile|verifikasi keamanan/i.test(err.message || '');
+        notify(err.message || (captchaFailed ? 'Verifikasi CAPTCHA gagal. Selesaikan ulang verifikasi.' : 'Login gagal.'), 'error', captchaFailed ? 'captcha-login' : 'login-failed');
         if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-login'); } catch (_) {} }
     }
 };
@@ -1234,7 +1264,8 @@ document.getElementById('registerForm').onsubmit = async (e) => {
         notify('Registrasi berhasil!', 'success');
         await enterDashboard({ is_admin: false, has_creator: true, user: null });
     } catch (err) {
-        notify(err.message, 'error');
+        const captchaFailed = /CAPTCHA|Turnstile|verifikasi keamanan/i.test(err.message || '');
+        notify(err.message || (captchaFailed ? 'Verifikasi CAPTCHA gagal. Selesaikan ulang verifikasi.' : 'Registrasi gagal.'), 'error', captchaFailed ? 'captcha-register' : 'register-failed');
         if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-register'); } catch (_) {} }
     }
 };
@@ -1279,6 +1310,7 @@ document.getElementById('overlaySettingsForm').onsubmit = async (event) => {
         minimum_amount: Number(document.getElementById('overlayMinimum').value),
         position: document.getElementById('overlayPosition').value,
         theme: document.getElementById('overlayTheme').value,
+        font_family: document.getElementById('overlayFont').value,
         text_size: Number(document.getElementById('overlayTextSize').value),
         accent_color: document.getElementById('overlayColor').value,
         animation: document.getElementById('overlayAnimation').value,

@@ -64,6 +64,15 @@
                             </button>
                         @endforeach
                     </div>
+                    @php
+                        $paymentConfig = config('donation.payment_methods', []);
+                        $snapMethodsConfigured = collect($paymentConfig)->contains(fn ($m) => ($m['integration'] ?? null) === 'snap');
+                    @endphp
+                    @if (! $snapMethodsConfigured)
+                        <p class="mt-2 text-[11px] leading-relaxed text-sk-muted">
+                            DANA dan OVO menggunakan Midtrans Snap dan hanya ditampilkan setelah diaktifkan pada merchant Midtrans serta <span class="font-mono">MIDTRANS_CLIENT_KEY</span> dan <span class="font-mono">MIDTRANS_SERVER_KEY</span> dikonfigurasi.
+                        </p>
+                    @endif
                     <p id="methodFeeNotice" class="mt-2 text-xs text-sk-muted"></p>
                 </div>
 
@@ -261,7 +270,7 @@
     @if (config('donation.client_key'))
         <script src="{{ config('donation.is_production') ? 'https://api.midtrans.com/v2/assets/js/midtrans.js' : 'https://api.sandbox.midtrans.com/v2/assets/js/midtrans.js' }}"
                 data-client-key="{{ config('donation.client_key') }}"></script>
-        @if (config('donation.payment_methods.dana') !== null || config('donation.payment_methods.ovo') !== null)
+        @if (collect(config('donation.payment_methods', []))->contains(fn ($m) => ($m['integration'] ?? null) === 'snap'))
             <script src="{{ config('donation.is_production') ? 'https://app.midtrans.com/snap/snap.js' : 'https://app.sandbox.midtrans.com/snap/snap.js' }}"
                     data-client-key="{{ config('donation.client_key') }}"></script>
         @endif
@@ -271,6 +280,7 @@
         const username = @json($creator->username);
         const donationStatusUrl = @json(url('/api/donations'));
         const paymentMethods = @json(config('donation.payment_methods', []));
+        const expectedSnapHost = @json((bool) config('donation.is_production', false) ? 'app.midtrans.com' : 'app.sandbox.midtrans.com');
         const feeBearer = @json($creator->fee_bearer->value);
         const maxMessage = Number(@json((int) $creator->max_message_length));
 
@@ -330,6 +340,8 @@
         let pollTimer = null;
         let countdownTimer = null;
         let idempotencyKey = null;
+        let lastToastKey = null;
+        let snapPayInProgress = false;
 
         let activeMediaType = 'text';
         let activePaymentMethod = 'qris';
@@ -354,14 +366,23 @@
             return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
         };
 
-        function showToast(msg, type = 'error') {
+        const shownStatusToasts = new Set();
+
+        function showToast(msg, type = 'error', key = null) {
+            if (key && key === lastToastKey) return;
+            if (key && key.startsWith('status-') && shownStatusToasts.has(key)) return;
+            lastToastKey = key;
+            if (key && key.startsWith('status-')) shownStatusToasts.add(key);
             toast.hidden = false;
+            toast.dataset.notificationType = type;
             toast.textContent = msg;
-            toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (
-                type === 'success'
-                    ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
-                    : 'border-sk-danger/50 bg-sk-red/18 text-[#FF8A93]'
-            );
+            const styles = {
+                success: 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300',
+                error: 'border-sk-danger/50 bg-sk-red/18 text-[#FF8A93]',
+                warning: 'border-sk-pending/45 bg-sk-pending/12 text-[#FDE047]',
+                info: 'border-sk-red-bright/40 bg-sk-card text-sk-text',
+            };
+            toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (styles[type] || styles.error);
         }
 
         function setMediaType(type) {
@@ -754,13 +775,16 @@
                 paid: ['Berhasil', 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'],
                 expired: ['Kedaluwarsa', 'border-sk-border bg-sk-elevated text-sk-secondary'],
                 failed: ['Pembayaran Gagal', 'border-sk-danger/50 bg-sk-red/18 text-[#FF8A93]'],
+                cancel: ['Dibatalkan', 'border-sk-border bg-sk-elevated text-sk-secondary'],
                 refunded: ['Dikembalikan (Refund)', 'border-sk-red-bright/45 bg-sk-red/18 text-[#FF8A93]'],
             };
             const [label, cls] = map[status] || [status, 'border-sk-border bg-sk-elevated text-sk-text'];
             statusBadge.textContent = label;
             statusBadge.className = 'mx-auto mb-3 inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ' + cls;
 
-            if (status !== 'pending') {
+            if (status === 'pending') {
+                showToast('Menunggu konfirmasi pembayaran. Status akan diperbarui otomatis.', 'info', 'status-pending');
+            } else {
                 qrWrap.hidden = true;
                 snapPaymentButton.hidden = true;
                 paymentActionLink.hidden = true;
@@ -769,11 +793,22 @@
                 clearInterval(pollTimer);
                 clearInterval(countdownTimer);
                 countdownText.textContent = '';
+                snapPayInProgress = false;
                 if (status === 'paid') {
                     expiryText.textContent = 'Terima kasih atas dukunganmu! Alert sedang dikirim ke kreator.';
-                    showToast('Pembayaran berhasil diterima. Terima kasih!', 'success');
+                    showToast('Pembayaran berhasil diterima. Terima kasih!', 'success', 'status-paid');
+                } else if (status === 'expired') {
+                    expiryText.textContent = 'Waktu pembayaran habis. Silakan buat donasi baru jika diperlukan.';
+                    showToast('Waktu pembayaran kedaluwarsa. Silakan buat donasi baru.', 'warning', 'status-expired');
+                } else if (status === 'cancel') {
+                    expiryText.textContent = 'Pembayaran dibatalkan. Silakan buat donasi baru jika diperlukan.';
+                    showToast('Pembayaran dibatalkan. Silakan buat donasi baru.', 'warning', 'status-cancel');
+                } else if (status === 'refunded') {
+                    expiryText.textContent = 'Transaksi telah dikembalikan (refund).';
+                    showToast('Transaksi dikembalikan (refund).', 'info', 'status-refunded');
                 } else {
-                    expiryText.textContent = 'Transaksi telah berakhir. Silakan buat donasi baru jika diperlukan.';
+                    expiryText.textContent = 'Pembayaran gagal. Silakan buat donasi baru atau coba lagi.';
+                    showToast('Pembayaran gagal. Silakan coba lagi atau buat donasi baru.', 'error', 'status-failed');
                 }
             }
         }
@@ -810,18 +845,72 @@
             }, 5000);
         }
 
+        function snapClientReady() {
+            if (!snapPaymentToken || /^[A-Za-z0-9\-_]{8,256}$/.test(snapPaymentToken) !== true) return false;
+            if (!window.snap || typeof window.snap.pay !== 'function') return false;
+            const script = document.querySelector('script[src*="snap.js"]');
+            if (!script) return false;
+            try {
+                return new URL(script.src, window.location.origin).hostname === expectedSnapHost;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        async function refreshStatusOnce() {
+            const orderId = orderIdText.textContent.trim();
+            if (!/^[A-Za-z0-9\-_]{1,64}$/.test(orderId)) return;
+            try {
+                const res = await fetch(`${donationStatusUrl}/${encodeURIComponent(orderId)}`, {
+                    headers: { Accept: 'application/json' },
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                updateStatusUI(data.status);
+            } catch (_) {
+                showToast('Status pembayaran belum dapat diverifikasi. Akan diperbarui otomatis.', 'warning', 'status-verify-retry');
+            }
+        }
+
         snapPaymentButton.addEventListener('click', () => {
-            if (!snapPaymentToken || !window.snap || typeof window.snap.pay !== 'function') {
-                showToast('Halaman pembayaran Midtrans belum tersedia. Muat ulang halaman lalu coba lagi.');
+            if (snapPayInProgress) return;
+            if (!snapClientReady()) {
+                showToast('Halaman pembayaran Midtrans belum tersedia atau tidak sesuai environment. Muat ulang halaman lalu coba lagi.', 'error', 'snap-unavailable');
                 return;
             }
 
-            window.snap.pay(snapPaymentToken, {
-                onSuccess: () => showToast('Midtrans menerima pembayaran. Status akan diperbarui otomatis.', 'success'),
-                onPending: () => showToast('Menunggu konfirmasi pembayaran. Status akan diperbarui otomatis.', 'success'),
-                onError: () => showToast('Proses pembayaran belum berhasil. Periksa status transaksi di halaman ini.'),
-                onClose: () => showToast('Halaman pembayaran ditutup. Anda masih dapat melanjutkan pembayaran selama transaksi menunggu.'),
-            });
+            const release = () => {
+                snapPayInProgress = false;
+                snapPaymentButton.disabled = false;
+            };
+            snapPayInProgress = true;
+            snapPaymentButton.disabled = true;
+            try {
+                window.snap.pay(snapPaymentToken, {
+                    onSuccess: () => {
+                        release();
+                        showToast('Midtrans melaporkan pembayaran selesai. Memverifikasi status dari server...', 'info', 'snap-success');
+                        refreshStatusOnce();
+                    },
+                    onPending: () => {
+                        release();
+                        showToast('Menunggu konfirmasi pembayaran. Status akan diperbarui otomatis.', 'info', 'snap-pending');
+                        refreshStatusOnce();
+                    },
+                    onError: () => {
+                        release();
+                        showToast('Proses pembayaran Midtrans belum berhasil. Periksa status transaksi di halaman ini.', 'error', 'snap-error');
+                        refreshStatusOnce();
+                    },
+                    onClose: () => {
+                        release();
+                        showToast('Halaman pembayaran ditutup. Anda masih dapat melanjutkan pembayaran selama transaksi menunggu.', 'warning', 'snap-close');
+                    },
+                });
+            } catch (err) {
+                release();
+                showToast('Checkout Midtrans gagal dibuka. Muat ulang halaman lalu coba lagi.', 'error', 'snap-throw');
+            }
         });
 
         function makeIdempotencyKey() {
@@ -835,9 +924,9 @@
                 idempotencyKey = null;
                 updateFeePreview();
             });
-            document.querySelectorAll('.payment-method').forEach((button) => {
-                button.addEventListener('click', () => setPaymentMethod(button.dataset.paymentMethod));
-            });
+        });
+        document.querySelectorAll('.payment-method').forEach((button) => {
+            button.addEventListener('click', () => setPaymentMethod(button.dataset.paymentMethod));
         });
 
         amountInput.addEventListener('input', () => { idempotencyKey = null; updateFeePreview(); });
@@ -890,8 +979,11 @@
                     return;
                 }
                 showPayment(data);
+                if (data.status === 'pending') {
+                    showToast('Status transaksi diverifikasi dari server: menunggu pembayaran.', 'info', 'status-info');
+                }
             } catch (_) {
-                showToast('Status donasi belum bisa dimuat. Mencoba lagi...');
+                showToast('Status donasi belum bisa dimuat. Mencoba lagi...', 'warning', 'status-restore-retry');
                 setTimeout(() => { toast.hidden = true; restorePayment(orderId); }, 5000);
             }
         }
@@ -904,6 +996,8 @@
             paymentCard.hidden = true;
             paymentCreated = false;
             snapPaymentToken = null;
+            snapPayInProgress = false;
+            snapPaymentButton.disabled = false;
             donateForm.reset();
             setMediaType('text');
             clearVoiceNote();
@@ -966,15 +1060,36 @@
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
                     const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(' ') : 'Gagal membuat donasi.');
-                    throw new Error(msg);
+                    const err = new Error(msg);
+                    err.status = res.status;
+                    err.data = data;
+                    throw err;
                 }
 
                 history.replaceState(null, '', `${location.pathname}?order=${encodeURIComponent(data.order_id)}`);
                 showPayment(data);
+                showToast('Transaksi dibuat. Lanjutkan pembayaran untuk mendukung kreator.', 'info', 'checkout-created');
                 paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 idempotencyKey = null;
             } catch (err) {
-                showToast(err.message || 'Terjadi kesalahan saat memproses donasi.');
+                const validationErrors = err.data?.errors || {};
+                const captchaFailed = Boolean(validationErrors['cf-turnstile-response'])
+                    || /CAPTCHA|Turnstile|verifikasi keamanan/i.test(err.message || '');
+                if (err instanceof TypeError) {
+                    showToast('Kesalahan koneksi ke server. Periksa jaringan lalu coba lagi.', 'error', 'connection-error');
+                } else if (captchaFailed) {
+                    showToast(err.message || 'Verifikasi CAPTCHA gagal. Selesaikan ulang verifikasi.', 'error', 'captcha-failed');
+                } else if (err.status === 502 || err.status === 503) {
+                    showToast(err.message || 'Checkout gagal diproses. Silakan coba lagi.', 'error', 'checkout-failed');
+                } else if (err.status === 409 || err.status === 422) {
+                    showToast(err.message || 'Periksa kembali data donasi Anda.', 'warning', 'validation-failed');
+                } else {
+                    showToast(err.message || 'Terjadi kesalahan saat memproses donasi.', 'error', 'donation-error');
+                }
+                // A failed gateway attempt must not be retried with the same dead Idempotency-Key.
+                if (err.status === 422 || err.status === 409 || err.status === 502 || err.status === 503) {
+                    idempotencyKey = null;
+                }
                 if (window.turnstile) {
                     try { window.turnstile.reset('#turnstile-donate'); } catch (_) {}
                 }

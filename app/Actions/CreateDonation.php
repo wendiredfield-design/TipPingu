@@ -54,7 +54,13 @@ class CreateDonation
                         abort(409, 'Idempotency-Key sudah digunakan untuk transaksi lain.');
                     }
 
-                    return $existing;
+                    // A gateway failure marks the order failed and never issues a payment token.
+                    // Do not trap the donor on that dead order when retrying with the same key.
+                    if ($existing->status->value === 'failed' && empty($existing->payment_details['snap_token'])) {
+                        $existing->forceFill(['idempotency_key' => null])->save();
+                    } else {
+                        return $existing;
+                    }
                 }
             }
 

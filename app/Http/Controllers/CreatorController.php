@@ -270,6 +270,7 @@ class CreatorController
             'alert_duration' => ['required', 'integer', 'min:5', 'max:60'],
             'minimum_amount' => ['required', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
             'position' => ['required', 'in:top-left,top-center,top-right,center-left,center,center-right,bottom-left,bottom-center,bottom-right'],
+            'font_family' => ['sometimes', 'in:sans,serif,mono'],
             'text_size' => ['required', 'integer', 'min:16', 'max:48'],
             'accent_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'theme' => ['required', 'in:metallic,minimal'],
@@ -280,6 +281,7 @@ class CreatorController
             'animation' => ['required', 'in:slide,fade,bounce,none'],
             'volume' => ['required', 'integer', 'min:0', 'max:100'],
         ]);
+        $settings = array_replace($creator->overlaySettings(), $settings);
 
         $creator->forceFill(['overlay_settings' => $settings])->save();
 

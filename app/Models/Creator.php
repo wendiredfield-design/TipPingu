@@ -22,6 +22,7 @@ class Creator extends Model
         'alert_duration' => 12,
         'minimum_amount' => 1000,
         'position' => 'center',
+        'font_family' => 'sans',
         'text_size' => 28,
         'accent_color' => '#E32636',
         'theme' => 'metallic',

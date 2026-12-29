@@ -521,6 +521,9 @@
                         <label class="text-xs text-sk-secondary">Tema
                             <select id="overlayTheme" class="sk-input mt-1"><option value="metallic">Metallic</option><option value="minimal">Minimal</option></select>
                         </label>
+                        <label class="text-xs text-sk-secondary">Font
+                            <select id="overlayFont" class="sk-input mt-1"><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Monospace</option></select>
+                        </label>
                         <label class="text-xs text-sk-secondary">Ukuran teks (px)
                             <input id="overlayTextSize" type="number" min="16" max="48" required class="sk-input mt-1">
                         </label>

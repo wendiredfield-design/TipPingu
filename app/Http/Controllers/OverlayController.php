@@ -46,7 +46,11 @@ class OverlayController
                 ->whereIn('state', ['queued', 'playing'])
                 ->whereHas('donation', fn ($query) => $query
                     ->where('status', 'paid')
-                    ->where('requested_amount', '>=', $settings['minimum_amount']))
+                    ->where(fn ($amountQuery) => $amountQuery
+                        ->where('requested_amount', '>=', $settings['minimum_amount'])
+                        ->orWhere(fn ($legacyAmountQuery) => $legacyAmountQuery
+                            ->where('requested_amount', '<=', 0)
+                            ->where('gross_amount', '>=', $settings['minimum_amount']))))
                 ->whereHas('donation.creator')
                 ->with(['donation.creator', 'donation.mediaAsset', 'donation.overlayQueue'])
                 ->oldest('id')

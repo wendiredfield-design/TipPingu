@@ -136,6 +136,30 @@ class OverlayAndRealtimeTest extends TestCase
             ->assertJsonPath('skipped_ids.0', $this->donation->overlayQueue->public_id);
     }
 
+    public function test_overlay_displays_requested_amount_not_gross_payment_amount(): void
+    {
+        $this->donation->update([
+            'requested_amount' => 10000,
+            'gross_amount' => 10700,
+        ]);
+
+        $this->getJson("/api/overlay/{$this->creator->overlay_token}/pending")
+            ->assertOk()
+            ->assertJsonPath('data.0.amount', 10000);
+
+        $event = new DonationAlertDispatched($this->donation->fresh());
+        $this->assertSame(10000, $event->broadcastWith()['amount']);
+    }
+
+    public function test_overlay_uses_gross_amount_for_legacy_rows_without_requested_amount(): void
+    {
+        $this->donation->update(['requested_amount' => 0]);
+
+        $this->getJson("/api/overlay/{$this->creator->overlay_token}/pending")
+            ->assertOk()
+            ->assertJsonPath('data.0.amount', 25000);
+    }
+
     public function test_legacy_uuid_overlay_url_remains_valid_after_token_migration(): void
     {
         $legacyToken = (string) Str::uuid();
@@ -194,6 +218,7 @@ class OverlayAndRealtimeTest extends TestCase
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('settings.position', 'center')
+            ->assertJsonPath('settings.font_family', 'sans')
             ->assertJsonPath('settings.show_name', true)
             ->assertJsonMissingPath('settings.overlay_token')
             ->assertJsonMissingPath('overlay_token_hash');
@@ -205,6 +230,7 @@ class OverlayAndRealtimeTest extends TestCase
             'alert_duration' => 20,
             'minimum_amount' => 5000,
             'position' => 'bottom-right',
+            'font_family' => 'serif',
             'text_size' => 32,
             'accent_color' => '#B5121B',
             'theme' => 'minimal',
@@ -218,9 +244,13 @@ class OverlayAndRealtimeTest extends TestCase
         $this->patchJson('/api/creator/overlay/settings', $settings)
             ->assertOk()
             ->assertJsonPath('settings.position', 'bottom-right')
+            ->assertJsonPath('settings.font_family', 'serif')
             ->assertJsonPath('settings.show_name', false);
 
         $this->assertSame($settings, $this->creator->fresh()->overlaySettings());
+        $this->get("/overlay/{$this->creator->overlay_token}")
+            ->assertOk()
+            ->assertSee('data-font="serif"', false);
 
         Sanctum::actingAs($otherUser, ['creator:overlay']);
         $otherSettings = $this->getJson('/api/creator/overlay/settings')->assertOk();
@@ -236,6 +266,7 @@ class OverlayAndRealtimeTest extends TestCase
             'alert_duration' => 1000,
             'minimum_amount' => 1,
             'position' => 'javascript:alert(1)',
+            'font_family' => 'url(javascript:alert(1))',
             'accent_color' => 'red; background:url(//example.invalid)',
             'theme' => 'custom',
             'volume' => 101,
@@ -243,6 +274,19 @@ class OverlayAndRealtimeTest extends TestCase
 
         $this->patchJson('/api/creator/overlay/settings', $invalid)->assertUnprocessable();
         $this->assertSame($before, $this->creator->fresh()->overlaySettings());
+    }
+
+    public function test_overlay_settings_patch_without_font_keeps_existing_font(): void
+    {
+        $settings = $this->creator->overlaySettings();
+        $settings['font_family'] = 'mono';
+        $this->creator->forceFill(['overlay_settings' => $settings])->save();
+        unset($settings['font_family']);
+        Sanctum::actingAs($this->user, ['creator:overlay']);
+
+        $this->patchJson('/api/creator/overlay/settings', $settings)
+            ->assertOk()
+            ->assertJsonPath('settings.font_family', 'mono');
     }
 
     public function test_overlay_minimum_amount_filters_pending_alerts(): void
@@ -368,6 +412,7 @@ class OverlayAndRealtimeTest extends TestCase
             ->assertSee('Dashboard Kreator')
             ->assertSee('URL Overlay Browser Source')
             ->assertSee('Pengaturan Tampilan')
+            ->assertSee('id="overlayFont"', false)
             ->assertSee('Pratinjau Overlay')
             ->assertSee('Kirim Test Alert')
             ->assertDontSee('URL Overlay OBS / TikTok LIVE');
