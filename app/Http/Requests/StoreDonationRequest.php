@@ -35,6 +35,8 @@ class StoreDonationRequest extends FormRequest
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
             'media_type' => ['nullable', 'in:text,video_link,voice_note,audio'],
             'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link'],
+            'media_category' => ['nullable', 'in:video,music'],
+            'video_start_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
             'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
             'cf-turnstile-response' => [new TurnstileRule($this->ip(), 'donate')],

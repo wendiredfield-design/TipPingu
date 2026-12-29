@@ -1000,6 +1000,19 @@ function populateSettingsForm() {
     document.getElementById('setMaxMsg').value = creatorInfo.max_message_length;
     document.getElementById('setFeeBearer').value = creatorInfo.fee_bearer || 'creator';
     document.getElementById('setTtsEnabled').checked = Boolean(creatorInfo.tts_enabled);
+    document.getElementById('setOverlayEnabled').checked = Boolean(creatorInfo.overlay_enabled);
+    document.getElementById('setVideoShareEnabled').checked = Boolean(creatorInfo.video_share_enabled);
+    document.getElementById('setMusicShareEnabled').checked = Boolean(creatorInfo.music_share_enabled);
+    document.getElementById('setVideoMinAmount').value = creatorInfo.video_min_amount;
+    document.getElementById('setMusicMinAmount').value = creatorInfo.music_min_amount;
+    document.getElementById('setVideoVolume').value = creatorInfo.video_volume;
+    document.getElementById('setMusicVolume').value = creatorInfo.music_volume;
+    document.getElementById('setMediaRateAmount').value = creatorInfo.media_rate_amount;
+    document.getElementById('setMediaRateSeconds').value = creatorInfo.media_rate_seconds;
+    document.getElementById('setMediaMinSeconds').value = creatorInfo.media_min_seconds;
+    document.getElementById('setMediaMaxSeconds').value = creatorInfo.media_max_seconds;
+    document.getElementById('setMediaBlacklistTerms').value = (creatorInfo.media_blacklist_terms || []).join('\n');
+    document.getElementById('setMediaBlacklistVideoIds').value = (creatorInfo.media_blacklist_video_ids || []).join('\n');
 }
 
 // ==========================================
@@ -1411,6 +1424,19 @@ document.getElementById('settingsForm').onsubmit = async (e) => {
             max_message_length: Number(document.getElementById('setMaxMsg').value),
             fee_bearer: document.getElementById('setFeeBearer').value,
             tts_enabled: document.getElementById('setTtsEnabled').checked,
+            overlay_enabled: document.getElementById('setOverlayEnabled').checked,
+            video_share_enabled: document.getElementById('setVideoShareEnabled').checked,
+            music_share_enabled: document.getElementById('setMusicShareEnabled').checked,
+            video_min_amount: Number(document.getElementById('setVideoMinAmount').value),
+            music_min_amount: Number(document.getElementById('setMusicMinAmount').value),
+            video_volume: Number(document.getElementById('setVideoVolume').value),
+            music_volume: Number(document.getElementById('setMusicVolume').value),
+            media_rate_amount: Number(document.getElementById('setMediaRateAmount').value),
+            media_rate_seconds: Number(document.getElementById('setMediaRateSeconds').value),
+            media_min_seconds: Number(document.getElementById('setMediaMinSeconds').value),
+            media_max_seconds: Number(document.getElementById('setMediaMaxSeconds').value),
+            media_blacklist_terms: document.getElementById('setMediaBlacklistTerms').value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+            media_blacklist_video_ids: document.getElementById('setMediaBlacklistVideoIds').value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
         };
         const res = await api('creator/settings', { method: 'PATCH', body: JSON.stringify(payload) });
         if (res.creator) creatorInfo = res.creator;

@@ -10,13 +10,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OverlayQueue extends Model
 {
-    protected $fillable = ['creator_id', 'donation_id', 'state', 'played_at'];
+    protected $fillable = ['creator_id', 'donation_id', 'state', 'played_at', 'media_play_duration_seconds'];
 
     protected function casts(): array
     {
         return [
             'state' => OverlayState::class,
             'played_at' => 'datetime',
+            'media_play_duration_seconds' => 'integer',
         ];
     }
 

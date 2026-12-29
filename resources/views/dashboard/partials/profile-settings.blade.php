@@ -102,7 +102,7 @@
         <!-- Creator Donation Settings -->
         <section id="settingsCreatorCard" class="sk-card p-6">
             <h3 class="mb-1 text-sm font-semibold text-sk-text">Preferensi Halaman Donasi (Kreator)</h3>
-            <p class="mb-4 text-xs text-sk-secondary">Atur batas nominal, panjang pesan, penanggung biaya Midtrans (QRIS/MDR), dan TTS overlay.</p>
+            <p class="mb-4 text-xs text-sk-secondary">Atur halaman donasi, overlay, TTS, serta preferensi media YouTube.</p>
 
             <form id="settingsForm" class="space-y-4">
                 <x-input id="setMinAmount" name="min_amount" type="number" inputmode="numeric" label="Minimal Donasi (Rp)" min="1000" max="10000000" hint="Antara Rp1.000 hingga Rp10.000.000" required />
@@ -123,6 +123,48 @@
                     </div>
                     <input id="setTtsEnabled" type="checkbox" class="h-4.5 w-4.5 accent-[#E32636]">
                 </label>
+
+                <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/50 p-4">
+                    <h4 class="text-sm font-semibold text-sk-text">Overlay OBS</h4>
+                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sk-border bg-sk-bg/70 px-4 py-3">
+                        <div>
+                            <p class="text-sm font-medium text-sk-text">Aktifkan overlay</p>
+                            <p class="text-xs text-sk-secondary">Mematikan ini membuat URL Browser Source berhenti menampilkan alert.</p>
+                        </div>
+                        <input id="setOverlayEnabled" type="checkbox" class="h-4.5 w-4.5 accent-[#E32636]">
+                    </label>
+                </div>
+
+                <div class="space-y-4 rounded-xl border border-sk-border bg-sk-bg/50 p-4">
+                    <h4 class="text-sm font-semibold text-sk-text">YouTube Media Share &amp; Music Search</h4>
+                    <p class="text-xs text-sk-secondary">Pemutaran memakai player YouTube resmi. Audio upload yang sudah ada tidak diubah oleh pengaturan musik ini.</p>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sk-border bg-sk-bg/70 px-3 py-2.5">
+                            <span class="text-xs font-medium text-sk-text">Aktifkan video YouTube</span>
+                            <input id="setVideoShareEnabled" type="checkbox" class="h-4.5 w-4.5 accent-[#E32636]">
+                        </label>
+                        <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sk-border bg-sk-bg/70 px-3 py-2.5">
+                            <span class="text-xs font-medium text-sk-text">Aktifkan musik YouTube</span>
+                            <input id="setMusicShareEnabled" type="checkbox" class="h-4.5 w-4.5 accent-[#E32636]">
+                        </label>
+                        <x-input id="setVideoMinAmount" name="video_min_amount" type="number" inputmode="numeric" label="Minimal donasi video (Rp)" min="1000" max="10000000" required />
+                        <x-input id="setMusicMinAmount" name="music_min_amount" type="number" inputmode="numeric" label="Minimal donasi musik (Rp)" min="1000" max="10000000" required />
+                        <x-input id="setVideoVolume" name="video_volume" type="number" label="Volume video (%)" min="0" max="100" required />
+                        <x-input id="setMusicVolume" name="music_volume" type="number" label="Volume musik (%)" min="0" max="100" required />
+                        <x-input id="setMediaRateAmount" name="media_rate_amount" type="number" label="Setiap nominal (Rp)" min="1" max="10000000" required />
+                        <x-input id="setMediaRateSeconds" name="media_rate_seconds" type="number" label="Menambah durasi (detik)" min="1" max="180" required />
+                        <x-input id="setMediaMinSeconds" name="media_min_seconds" type="number" label="Durasi minimum (detik)" min="10" max="180" required />
+                        <x-input id="setMediaMaxSeconds" name="media_max_seconds" type="number" label="Durasi maksimum (detik)" min="10" max="180" required />
+                    </div>
+                    <label for="setMediaBlacklistTerms" class="block text-xs font-medium text-sk-secondary">
+                        Blacklist kata (satu per baris)
+                        <textarea id="setMediaBlacklistTerms" rows="3" maxlength="8000" class="sk-input mt-1.5 resize-y text-xs" placeholder="kata atau frasa terlarang"></textarea>
+                    </label>
+                    <label for="setMediaBlacklistVideoIds" class="block text-xs font-medium text-sk-secondary">
+                        Blacklist ID video YouTube (satu per baris)
+                        <textarea id="setMediaBlacklistVideoIds" rows="3" maxlength="6000" class="sk-input mt-1.5 resize-y font-mono text-xs" placeholder="ID video 11 karakter"></textarea>
+                    </label>
+                </div>
 
                 <div class="flex justify-end pt-1">
                     <x-button id="setSaveBtn" type="submit">Simpan Pengaturan</x-button>
