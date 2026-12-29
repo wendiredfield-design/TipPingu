@@ -118,6 +118,73 @@ class WalletLedgerTest extends TestCase
         $this->assertSame('0.00', $wallet->getBalance($this->creator));
     }
 
+    public function test_midtrans_failure_status_marks_pending_donation_as_failed(): void
+    {
+        Event::fake([CreatorDonationUpdated::class]);
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('status')->once()->andReturn([
+            'order_id' => $this->donation->order_id,
+            'transaction_id' => 'tx-200',
+            'transaction_status' => 'failure',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'gross_amount' => '100000.00',
+        ]);
+
+        (new ProcessPaidDonation($this->donation->order_id))->handle($gateway, app(WalletService::class));
+
+        $this->assertSame('failed', $this->donation->fresh()->status->value);
+        $this->assertDatabaseCount('wallet_ledgers', 0);
+    }
+
+    public function test_dana_and_ovo_statuses_use_the_existing_settlement_expiry_and_deny_flow(): void
+    {
+        Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);
+        config([
+            'donation.allowed_payment_types' => array_merge(
+                config('donation.allowed_payment_types', []),
+                ['dana', 'ovo'],
+            ),
+        ]);
+        $wallet = app(WalletService::class);
+        $cases = [
+            ['dana', 'settlement', 'paid'],
+            ['ovo', 'expire', 'expired'],
+            ['dana', 'deny', 'failed'],
+        ];
+
+        foreach ($cases as $index => [$method, $remoteStatus, $expectedStatus]) {
+            $orderId = '01J000000000000000000003'.str_pad((string) ($index + 1), 3, '0', STR_PAD_LEFT);
+            $donation = Donation::forceCreate([
+                'creator_id' => $this->creator->id,
+                'order_id' => $orderId,
+                'donor_name' => 'E-Wallet Tester',
+                'requested_amount' => 100000,
+                'gross_amount' => 100000,
+                'payment_type' => $method,
+                'status' => 'pending',
+            ]);
+
+            $gateway = Mockery::mock(PaymentGateway::class);
+            $gateway->shouldReceive('status')->once()->andReturn([
+                'order_id' => $orderId,
+                'transaction_id' => 'tx-'.$method.'-'.$index,
+                'transaction_status' => $remoteStatus,
+                'fraud_status' => 'accept',
+                'payment_type' => $method,
+                'currency' => 'IDR',
+                'gross_amount' => '100000.00',
+            ]);
+
+            (new ProcessPaidDonation($orderId))->handle($gateway, $wallet);
+
+            $this->assertSame($expectedStatus, $donation->fresh()->status->value);
+        }
+
+        $this->assertDatabaseCount('wallet_ledgers', 1);
+        $this->assertSame('99300.00', $wallet->getBalance($this->creator));
+    }
+
     public function test_refund_reverses_ledger_once_and_keeps_append_only_integrity(): void
     {
         Event::fake([DonationAlertDispatched::class, CreatorDonationUpdated::class]);

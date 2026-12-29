@@ -1,5 +1,5 @@
 @component('layouts.app', [
-    'title' => 'Dashboard Kreator — Supportku',
+    'title' => 'Dashboard Kreator — TipPingu',
     'pageTitle' => 'Dashboard Kreator',
     'active' => $initialTab ?? 'overview',
     'sidebarMode' => 'tabs',
@@ -20,12 +20,10 @@
     <section id="authSection" class="mx-auto max-w-md py-4 sm:py-10">
         <div class="sk-card-elevated p-6 sm:p-7">
             <div class="mb-6 text-center">
-                <span class="sk-gradient-bg mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl" aria-hidden="true">
-                    <svg class="h-6 w-6 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
-                    </svg>
-                </span>
-                <h2 class="text-xl font-bold tracking-tight text-sk-text">Dashboard Kreator</h2>
+                <div class="mb-3 flex justify-center">
+                    <x-brand-logo size="lg" :show-text="false" />
+                </div>
+                <h2 class="text-xl font-bold tracking-tight text-sk-text">Dashboard Kreator TipPingu</h2>
                 <p class="mt-1 text-sm text-sk-secondary">Kelola donasi multimedia, wallet, payout, CS, dan overlay realtime.</p>
             </div>
 

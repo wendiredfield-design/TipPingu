@@ -1,18 +1,11 @@
 @component('layouts.guest', [
-    'title' => 'Reset Password — Supportku',
-    'description' => 'Buat password baru yang aman untuk akun Supportku Anda.',
+    'title' => 'Reset Password — TipPingu',
+    'description' => 'Buat password baru yang aman untuk akun TipPingu Anda.',
 ])
     <div class="flex min-h-screen flex-col">
         <header class="border-b border-sk-border bg-sk-sidebar/85 backdrop-blur-md">
             <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
-                <a href="{{ url('/') }}" class="flex items-center gap-2.5">
-                    <span class="sk-gradient-bg flex h-8 w-8 items-center justify-center rounded-xl" aria-hidden="true">
-                        <svg class="h-4.5 w-4.5 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
-                        </svg>
-                    </span>
-                    <span class="text-sm font-bold tracking-[0.14em] text-sk-text sm:text-base">SUPPORTKU</span>
-                </a>
+                <x-brand-logo size="sm" :href="url('/')" />
                 <x-button variant="secondary" size="sm" :href="url('/login')">Masuk</x-button>
             </div>
         </header>

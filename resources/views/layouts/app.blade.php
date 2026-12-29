@@ -1,5 +1,5 @@
 @props([
-    'title' => 'Supportku',
+    'title' => 'TipPingu',
     'pageTitle' => 'Overview',
     'active' => 'overview',
     'sidebarMode' => 'links',
@@ -12,6 +12,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="theme-color" content="#080808">
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('assets/favicon-32x32.png') }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ asset('assets/favicon-16x16.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('assets/tippingu-icon-192.png') }}">
     <title>{{ $title }}</title>
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700" rel="stylesheet" />
@@ -90,7 +95,7 @@
 
     <script>
         // Minimal accessible UI helpers (isolated namespace; never touches window.Echo)
-        window.SupportkuUI = window.SupportkuUI || (() => {
+        window.TipPinguUI = window.TipPinguUI || (() => {
             let lastFocus = null;
 
             const drawer = () => document.getElementById('sk-mobile-drawer');

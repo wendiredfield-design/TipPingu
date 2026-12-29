@@ -2,13 +2,43 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\DonationController;
+use App\Http\Controllers\ForumController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\PasswordResetController;
 use App\Models\Creator;
+use App\Models\Donation;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 
 Route::get('/', function () {
-    return view('welcome');
+    $stats = [
+        'has_real_stats' => false,
+        'creators_count' => 0,
+        'paid_donations_count' => 0,
+        'total_donations_amount' => 0.0,
+    ];
+
+    try {
+        if (Schema::hasTable('creators') && Schema::hasTable('donations')) {
+            $creatorsCount = (int) Creator::query()->count();
+            $paidDonationsCount = (int) Donation::query()->where('status', 'paid')->count();
+            $totalAmount = (float) Donation::query()->where('status', 'paid')->sum('gross_amount');
+
+            if ($creatorsCount > 0 || $paidDonationsCount > 0) {
+                $stats = [
+                    'has_real_stats' => true,
+                    'creators_count' => $creatorsCount,
+                    'paid_donations_count' => $paidDonationsCount,
+                    'total_donations_amount' => $totalAmount,
+                ];
+            }
+        }
+    } catch (Throwable) {
+        // Leave stats unavailable when database is not yet reachable/migrated.
+    }
+
+    return view('welcome', ['stats' => $stats]);
 });
 
 // Authentication & Password Reset pages
@@ -25,6 +55,9 @@ Route::post('reset-password', [PasswordResetController::class, 'reset'])
 
 // Public creator donation & overlay routes
 Route::get('u/{username}', fn (string $username) => view('donate', ['creator' => Creator::where('username', $username)->firstOrFail()]));
+Route::post('donations', [DonationController::class, 'store'])
+    ->middleware('throttle:10,1,donations')
+    ->name('donations.store');
 Route::get('overlay/{token}', fn (string $token) => response()
     ->view('overlay', ['creator' => Creator::where('overlay_token', $token)->firstOrFail()])
     ->header('Cache-Control', 'no-store, private'))
@@ -35,6 +68,18 @@ Route::get('media/{media:uuid}', [MediaController::class, 'show'])
     ->middleware('throttle:120,1,media_stream')
     ->whereUuid('media')
     ->name('media.show');
+
+// Community Bug Report Forum & Contact Admin
+Route::get('forum', [ForumController::class, 'index'])->name('forum.index');
+Route::post('forum', [ForumController::class, 'store'])
+    ->middleware('throttle:10,1,forum_create')
+    ->name('forum.store');
+Route::post('forum/{code}/reply', [ForumController::class, 'reply'])
+    ->middleware('throttle:20,1,forum_reply')
+    ->name('forum.reply');
+Route::post('kontak-admin', [ForumController::class, 'contactAdmin'])
+    ->middleware('throttle:10,1,contact_admin')
+    ->name('contact.admin');
 
 // Dashboard & direct tab deep-links
 Route::view('dashboard', 'dashboard')->name('dashboard');

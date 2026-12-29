@@ -32,16 +32,25 @@ class CreateDonation
             throw new \InvalidArgumentException('Nominal donasi harus lebih dari 0.');
         }
 
-        $mdrRate = (string) config('donation.mdr_rate', '0.007');
+        $paymentMethod = (string) ($data['payment_method'] ?? 'qris');
+        $methodConfig = config("donation.payment_methods.{$paymentMethod}");
+        if (! is_array($methodConfig)) {
+            abort(422, 'Metode pembayaran tidak didukung.');
+        }
+        $mdrRate = (string) ($methodConfig['fee_rate'] ?? '0');
         if (! is_numeric($mdrRate) || bccomp($mdrRate, '0', 6) < 0 || bccomp($mdrRate, '0.5', 6) >= 0) {
-            throw new \RuntimeException('Konfigurasi QRIS_MDR_RATE tidak valid.');
+            throw new \RuntimeException("Konfigurasi biaya metode {$paymentMethod} tidak valid.");
         }
 
-        $execute = function () use ($creator, $data, $requested, $mdrRate, $idempotencyKey, $audioFile): Donation {
+        $execute = function () use ($creator, $data, $requested, $mdrRate, $paymentMethod, $methodConfig, $idempotencyKey, $audioFile): Donation {
             if ($idempotencyKey !== null) {
                 $existing = Donation::with('mediaAsset')->where('idempotency_key', $idempotencyKey)->first();
                 if ($existing) {
-                    if ($existing->creator_id !== $creator->id || bccomp((string) $existing->requested_amount, (string) $requested, 2) !== 0) {
+                    if (
+                        $existing->creator_id !== $creator->id
+                        || bccomp((string) $existing->requested_amount, (string) $requested, 2) !== 0
+                        || ($existing->payment_details['method'] ?? 'qris') !== $paymentMethod
+                    ) {
                         abort(409, 'Idempotency-Key sudah digunakan untuk transaksi lain.');
                     }
 
@@ -106,7 +115,7 @@ class CreateDonation
             $donation = $creator->donations()->make([
                 'order_id' => (string) Str::ulid(),
                 'idempotency_key' => $idempotencyKey,
-                'payment_type' => 'qris',
+                'payment_type' => $methodConfig['payment_type'],
                 'currency' => (string) config('donation.currency', 'IDR'),
                 'donor_name' => mb_substr($donorName, 0, 50),
                 'requested_amount' => bcadd((string) $requested, '0', 2),
@@ -132,18 +141,45 @@ class CreateDonation
             }
 
             try {
-                $charge = $this->gateway->charge($donation->order_id, $gross);
+                if (($methodConfig['integration'] ?? null) === 'snap') {
+                    $snap = $this->gateway->createSnapTransaction(
+                        $donation->order_id,
+                        $gross,
+                        $paymentMethod,
+                        $donation->donor_name,
+                    );
+                } else {
+                    $charge = $this->gateway->charge(
+                        $donation->order_id,
+                        $gross,
+                        $paymentMethod,
+                        isset($data['card_token']) ? (string) $data['card_token'] : null,
+                    );
+                }
             } catch (\Throwable $e) {
                 $donation->forceFill(['status' => 'failed'])->save();
                 report($e);
                 abort(502, 'Pembayaran sedang bermasalah, silakan coba lagi.');
             }
 
-            $donation->update([
-                'midtrans_transaction_id' => $charge['transaction_id'],
-                'payment_type' => $charge['payment_type'] ?? 'qris',
-                'payment_url_or_qr' => $charge['qr_url'],
-            ]);
+            if (($methodConfig['integration'] ?? null) === 'snap') {
+                $donation->update([
+                    'expires_at' => now()->addSeconds((int) $methodConfig['expiry_seconds']),
+                    'payment_details' => [
+                        'method' => $paymentMethod,
+                        'payment_type' => $methodConfig['payment_type'],
+                        'snap_token' => $snap['token'],
+                        'redirect_url' => $snap['redirect_url'],
+                    ],
+                ]);
+            } else {
+                $donation->update([
+                    'midtrans_transaction_id' => $charge['transaction_id'],
+                    'payment_type' => $charge['payment_type'] ?? 'qris',
+                    'payment_url_or_qr' => $charge['qr_url'],
+                    'payment_details' => $charge['details'] ?? ['method' => $paymentMethod],
+                ]);
+            }
 
             return $donation->fresh(['mediaAsset']);
         };
@@ -155,9 +191,11 @@ class CreateDonation
         return Cache::lock("donation:idem:{$idempotencyKey}", 10)->block(5, $execute);
     }
 
-    public static function estimateFee(Creator $creator, int $requestedAmount): array
+    public static function estimateFee(Creator $creator, int $requestedAmount, string $paymentMethod = 'qris'): array
     {
-        $mdrRate = (string) config('donation.mdr_rate', '0.007');
+        $methodConfig = config("donation.payment_methods.{$paymentMethod}");
+        abort_unless(is_array($methodConfig), 422, 'Metode pembayaran tidak didukung.');
+        $mdrRate = (string) ($methodConfig['fee_rate'] ?? '0');
         $gross = $requestedAmount;
 
         if ($creator->fee_bearer->value === 'donor') {
@@ -174,6 +212,8 @@ class CreateDonation
             'fee_amount' => $fee,
             'net_amount' => $net,
             'mdr_rate' => $mdrRate,
+            'fee_configured' => array_key_exists('fee_rate', $methodConfig),
+            'payment_method' => $paymentMethod,
             'fee_bearer' => $creator->fee_bearer->value,
         ];
     }

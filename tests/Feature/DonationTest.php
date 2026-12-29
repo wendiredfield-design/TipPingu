@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\TestCase;
 
@@ -23,6 +25,16 @@ class DonationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config([
+            'services.turnstile.enabled' => true,
+            'services.turnstile.site_key' => 'test-site-key',
+            'services.turnstile.secret_key' => 'test-secret-key',
+            'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
+        ]);
+
         $user = User::factory()->create();
         $this->creator = Creator::create([
             'user_id' => $user->id,
@@ -53,6 +65,7 @@ class DonationTest extends TestCase
             'donor_name' => '<b>Budi</b>',
             'amount' => 50000,
             'message' => 'Semangatttttt jangan kasar ya',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ];
 
         $first = $this->withHeaders(['Idempotency-Key' => 'idem-key-123456'])
@@ -96,6 +109,170 @@ class DonationTest extends TestCase
         $this->assertGreaterThanOrEqual(10000.0, $net);
     }
 
+    public function test_selected_virtual_account_method_is_sent_and_payment_instructions_are_saved(): void
+    {
+        $this->withoutMiddleware(ThrottleRequests::class);
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('charge')
+            ->once()
+            ->with(Mockery::type('string'), 10000, 'bank_bca', null)
+            ->andReturn([
+                'transaction_id' => 'tx-bank-001',
+                'qr_url' => null,
+                'payment_type' => 'bank_transfer',
+                'details' => ['method' => 'bank_bca', 'bank' => 'bca', 'va_number' => '1234567890'],
+            ]);
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $response = $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'payment_method' => 'bank_bca',
+            'cf-turnstile-response' => 'test-turnstile-token',
+        ])->assertCreated()
+            ->assertJsonPath('payment_type', 'bank_transfer')
+            ->assertJsonPath('payment_details.va_number', '1234567890');
+
+        $this->assertDatabaseHas('donations', [
+            'order_id' => $response->json('order_id'),
+            'payment_type' => 'bank_transfer',
+        ]);
+    }
+
+    public function test_gopay_payment_response_exposes_qr_and_deeplink_for_the_payment_page(): void
+    {
+        $qrUrl = 'https://api.sandbox.midtrans.com/v2/gopay/tx-gopay-001/qr-code';
+        $deeplinkUrl = 'https://simulator.sandbox.midtrans.com/gopay/partner/app/payment-link';
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('charge')
+            ->once()
+            ->with(Mockery::type('string'), 10000, 'gopay', null)
+            ->andReturn([
+                'transaction_id' => 'tx-gopay-001',
+                'qr_url' => $qrUrl,
+                'payment_type' => 'gopay',
+                'details' => [
+                    'method' => 'gopay',
+                    'payment_type' => 'gopay',
+                    'actions' => [
+                        ['name' => 'generate-qr-code', 'url' => $qrUrl],
+                        ['name' => 'deeplink-redirect', 'url' => $deeplinkUrl],
+                    ],
+                ],
+            ]);
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $response = $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'payment_method' => 'gopay',
+            'cf-turnstile-response' => 'test-turnstile-token',
+        ])->assertCreated()
+            ->assertJsonPath('payment_type', 'gopay')
+            ->assertJsonPath('payment_url_or_qr', $qrUrl)
+            ->assertJsonPath('payment_details.actions.0.name', 'generate-qr-code')
+            ->assertJsonPath('payment_details.actions.1.name', 'deeplink-redirect')
+            ->assertJsonPath('payment_details.actions.1.url', $deeplinkUrl);
+
+        $this->getJson('/api/donations/'.$response->json('order_id'))
+            ->assertOk()
+            ->assertJsonPath('status', 'pending')
+            ->assertJsonPath('payment_url_or_qr', $qrUrl)
+            ->assertJsonPath('payment_details.actions.1.url', $deeplinkUrl);
+    }
+
+    public function test_dana_and_ovo_snap_tokens_are_saved_as_pending_payment_instructions(): void
+    {
+        config([
+            'donation.payment_methods.dana' => [
+                'label' => 'DANA',
+                'payment_type' => 'dana',
+                'integration' => 'snap',
+                'snap_payment_type' => 'dana',
+                'expiry_seconds' => 900,
+            ],
+            'donation.payment_methods.ovo' => [
+                'label' => 'OVO',
+                'payment_type' => 'ovo',
+                'integration' => 'snap',
+                'snap_payment_type' => 'ovo',
+                'expiry_seconds' => 65,
+            ],
+        ]);
+
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('createSnapTransaction')
+            ->twice()
+            ->andReturn(
+                ['token' => 'dana-snap-token', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/dana-token'],
+                ['token' => 'ovo-snap-token', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/ovo-token'],
+            );
+        $gateway->shouldNotReceive('charge');
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        foreach (['dana', 'ovo'] as $method) {
+            $response = $this->postJson('/api/donations', [
+                'username' => 'demo',
+                'donor_name' => 'Budi',
+                'amount' => 10000,
+                'payment_method' => $method,
+                'cf-turnstile-response' => 'test-turnstile-token',
+            ])->assertCreated()
+                ->assertJsonPath('payment_type', $method)
+                ->assertJsonPath('payment_details.method', $method)
+                ->assertJsonPath('payment_details.payment_type', $method)
+                ->assertJsonPath('payment_details.snap_token', $method.'-snap-token')
+                ->assertJsonPath('status', 'pending');
+
+            $this->getJson('/api/donations/'.$response->json('order_id'))
+                ->assertOk()
+                ->assertJsonPath('status', 'pending')
+                ->assertJsonPath('payment_details.snap_token', $method.'-snap-token');
+        }
+
+        $this->assertDatabaseCount('donations', 2);
+    }
+
+    public function test_dana_and_ovo_are_rendered_only_when_explicitly_enabled(): void
+    {
+        $methods = config('donation.payment_methods');
+        $methods['dana'] = [
+            'label' => 'DANA',
+            'payment_type' => 'dana',
+            'integration' => 'snap',
+            'snap_payment_type' => 'dana',
+        ];
+        $methods['ovo'] = [
+            'label' => 'OVO',
+            'payment_type' => 'ovo',
+            'integration' => 'snap',
+            'snap_payment_type' => 'ovo',
+        ];
+        config([
+            'donation.client_key' => 'test-client-key',
+            'donation.payment_methods' => $methods,
+        ]);
+
+        $this->get('/u/demo')
+            ->assertOk()
+            ->assertSee('data-payment-method="dana"', false)
+            ->assertSee('data-payment-method="ovo"', false)
+            ->assertSee('snap.js');
+    }
+
+    public function test_unsupported_payment_method_is_rejected(): void
+    {
+        $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'cf-turnstile-response' => 'test-turnstile-token',
+            'payment_method' => 'fake_bank',
+        ])->assertUnprocessable();
+    }
+
     public function test_donation_validation_rejects_invalid_amounts(): void
     {
         $this->postJson('/api/donations', [
@@ -127,6 +304,7 @@ class DonationTest extends TestCase
             'username' => 'demo',
             'donor_name' => 'Budi',
             'amount' => 10000,
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertStatus(502);
 
         $this->assertDatabaseHas('donations', ['status' => 'failed']);
@@ -151,9 +329,18 @@ class DonationTest extends TestCase
 
     public function test_donate_page_renders(): void
     {
+        $methods = config('donation.payment_methods');
+        unset($methods['dana'], $methods['ovo']);
+        config(['donation.payment_methods' => $methods]);
+
         $this->get('/u/demo')
             ->assertOk()
-            ->assertSee('Dukung Kreator Demo');
+            ->assertSee('Dukung Kreator Demo')
+            ->assertSee('Pembayaran untuk')
+            ->assertSee('Scan QR GoPay ini menggunakan aplikasi GoPay.')
+            ->assertSee('Buka aplikasi GoPay')
+            ->assertDontSee('data-payment-method="dana"')
+            ->assertDontSee('data-payment-method="ovo"');
     }
 
     public function test_global_blocked_words_reject_duplicates_and_filter_accurately(): void
@@ -183,6 +370,7 @@ class DonationTest extends TestCase
             'donor_name' => 'Rina',
             'amount' => 10000,
             'message' => "class pass tidak kena, tapi k\u{200B}a\u{200B}s\u{200B}a\u{200B}r dan ass disensor",
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertCreated();
 
         $this->assertDatabaseHas('donations', [

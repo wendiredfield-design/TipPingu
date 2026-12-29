@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
@@ -24,6 +25,15 @@ class SupportAndMediaTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        config([
+            'services.turnstile.enabled' => true,
+            'services.turnstile.site_key' => 'test-site-key',
+            'services.turnstile.secret_key' => 'test-secret-key',
+            'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
+        ]);
     }
 
     public function test_cs_ticket_text_video_and_audio_with_access_control(): void
@@ -43,6 +53,7 @@ class SupportAndMediaTest extends TestCase
             'category' => 'pembayaran',
             'message_type' => 'text',
             'body' => 'Halo CS, pembayaran saya tertunda.',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertCreated();
 
         $ticketId = $createRes->json('ticket.id');
@@ -135,18 +146,21 @@ class SupportAndMediaTest extends TestCase
             'subject' => 'Test upload php',
             'message_type' => 'audio',
             'audio_file' => $phpShell,
+            'cf-turnstile-response' => 'test-turnstile-token',
         ], ['Accept' => 'application/json'])->assertUnprocessable();
 
         $this->withToken($token)->post('/api/cs/tickets', [
             'subject' => 'Test double ext',
             'message_type' => 'audio',
             'audio_file' => $doubleExt,
+            'cf-turnstile-response' => 'test-turnstile-token',
         ], ['Accept' => 'application/json'])->assertUnprocessable();
 
         $this->withToken($token)->post('/api/cs/tickets', [
             'subject' => 'Test exe',
             'message_type' => 'audio',
             'audio_file' => $exeFile,
+            'cf-turnstile-response' => 'test-turnstile-token',
         ], ['Accept' => 'application/json'])->assertUnprocessable();
 
         $this->assertDatabaseCount('media_assets', 0);
@@ -182,6 +196,7 @@ class SupportAndMediaTest extends TestCase
             'message' => 'Tonton ini ya!',
             'media_type' => 'video_link',
             'video_url' => 'https://youtu.be/dQw4w9WgXcQ',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertCreated()
             ->assertJsonPath('media.type', 'video_link')
             ->assertJsonPath('media.video_provider', 'youtube');
@@ -198,6 +213,7 @@ class SupportAndMediaTest extends TestCase
             'media_type' => 'voice_note',
             'audio_file' => $voiceFile,
             'duration_seconds' => 8,
+            'cf-turnstile-response' => 'test-turnstile-token',
         ], ['Accept' => 'application/json'])->assertCreated()
             ->assertJsonPath('media.type', 'voice_note');
 

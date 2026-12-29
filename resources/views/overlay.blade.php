@@ -3,7 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Overlay Donasi — Supportku</title>
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('assets/favicon-32x32.png') }}">
+    <title>Overlay Donasi — TipPingu</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         html, body { background: transparent !important; margin: 0; overflow: hidden; }
@@ -31,6 +33,18 @@
             background: linear-gradient(90deg, #B5121B, #E32636, #B5121B);
             box-shadow: 0 0 14px rgba(227, 38, 54, 0.8);
         }
+        #brandRow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #A0A0A0;
+        }
+        #brandRow img { width: 24px; height: 24px; object-fit: contain; }
         #headline { font-size: clamp(22px, 3.6vw, 34px); font-weight: 800; color: #F5F5F5; }
         #headline .amt { color: #E32636; }
         #message { margin-top: 8px; font-size: clamp(16px, 2.5vw, 24px); color: #E5E5E5; }
@@ -51,6 +65,10 @@
 <body>
 <div id="box" role="status" aria-live="polite">
     <div id="accentBar"></div>
+    <div id="brandRow">
+        <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
+        <span>TipPingu Alert</span>
+    </div>
     <div id="headline"></div>
     <div id="message"></div>
     <div id="mediaTag" hidden></div>

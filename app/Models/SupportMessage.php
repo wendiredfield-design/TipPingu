@@ -50,7 +50,7 @@ class SupportMessage extends Model
             'id' => $this->id,
             'support_ticket_id' => $this->support_ticket_id,
             'sender_user_id' => $this->sender_user_id,
-            'sender_name' => $this->sender?->name ?? ($this->sender_role === 'admin' ? 'Admin Supportku' : 'Pengguna'),
+            'sender_name' => $this->sender?->name ?? ($this->sender_role === 'admin' ? 'Admin TipPingu' : 'Pengguna'),
             'sender_role' => $this->sender_role,
             'message_type' => $this->message_type,
             'body' => $this->body,

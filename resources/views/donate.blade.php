@@ -1,17 +1,10 @@
 @component('layouts.guest', [
-    'title' => 'Dukung '.$creator->display_name.' — Supportku',
-    'description' => 'Kirim dukungan QRIS untuk '.$creator->display_name.' lengkap dengan pesan teks, link video, voice note, atau musik/audio.',
+    'title' => 'Dukung '.$creator->display_name.' — TipPingu',
+    'description' => 'Kirim dukungan melalui QRIS, Virtual Account, e-wallet, kartu, atau gerai pembayaran untuk '.$creator->display_name.'.',
 ])
     <header class="sticky top-0 z-20 border-b border-sk-border bg-sk-sidebar/85 backdrop-blur-md">
         <div class="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
-            <a href="{{ url('/') }}" class="flex items-center gap-2">
-                <span class="sk-gradient-bg flex h-7 w-7 items-center justify-center rounded-lg" aria-hidden="true">
-                    <svg class="h-4 w-4 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
-                    </svg>
-                </span>
-                <span class="text-xs font-bold tracking-[0.14em] text-sk-text sm:text-sm">SUPPORTKU</span>
-            </a>
+            <x-brand-logo size="sm" :href="url('/')" />
             <a href="{{ url('/dashboard') }}" class="text-xs font-medium text-sk-secondary transition hover:text-sk-text">Dashboard Kreator</a>
         </div>
     </header>
@@ -22,7 +15,7 @@
                 {{ mb_strtoupper(mb_substr($creator->display_name, 0, 1)) }}
             </div>
             <h1 class="text-2xl font-bold tracking-tight text-sk-text sm:text-3xl">Dukung {{ $creator->display_name }}</h1>
-            <p class="mt-1.5 text-sm text-sk-secondary">@<span>{{ $creator->username }}</span> • Pembayaran QRIS instan &amp; multimedia</p>
+            <p class="mt-1.5 text-sm text-sk-secondary">@<span>{{ $creator->username }}</span> • Pilih metode pembayaran &amp; dukungan media</p>
         </header>
 
         <section id="toast" role="alert" hidden class="mb-5 rounded-xl border px-4 py-3 text-sm font-medium"></section>
@@ -54,6 +47,40 @@
                            min="{{ (int) $creator->min_amount }}" max="{{ (int) config('donation.max_amount_global', 10000000) }}"
                            step="1" value="{{ (int) $creator->min_amount }}" required
                            class="sk-input font-semibold">
+                </div>
+
+                <div>
+                    <h2 class="mb-2 block text-sm font-medium text-sk-secondary">Pilih metode pembayaran</h2>
+                    <input type="hidden" id="paymentMethodInput" name="payment_method" value="qris">
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="Metode pembayaran">
+                        @foreach (config('donation.payment_methods', []) as $method => $details)
+                            <button type="button" class="payment-method sk-card flex min-h-16 items-center gap-2 border border-sk-border px-3 py-2 text-left transition hover:border-sk-red-bright"
+                                    data-payment-method="{{ $method }}" data-fee-rate="{{ $details['fee_rate'] ?? '' }}"
+                                    aria-pressed="{{ $method === 'qris' ? 'true' : 'false' }}">
+                                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sk-border bg-sk-bg text-[10px] font-bold text-sk-text">
+                                    {{ $method === 'credit_card' ? 'CARD' : mb_strtoupper(mb_substr($details['label'], 0, 3)) }}
+                                </span>
+                                <span class="text-xs font-semibold text-sk-text">{{ $details['label'] }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                    <p id="methodFeeNotice" class="mt-2 text-xs text-sk-muted"></p>
+                </div>
+
+                <div id="cardFields" hidden class="grid grid-cols-2 gap-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                    <label class="col-span-2 text-xs font-medium text-sk-secondary">Nomor kartu
+                        <input id="cardNumber" inputmode="numeric" autocomplete="cc-number" class="sk-input mt-1" placeholder="Nomor kartu">
+                    </label>
+                    <label class="text-xs font-medium text-sk-secondary">Bulan kedaluwarsa
+                        <input id="cardMonth" inputmode="numeric" autocomplete="cc-exp-month" maxlength="2" class="sk-input mt-1" placeholder="MM">
+                    </label>
+                    <label class="text-xs font-medium text-sk-secondary">Tahun kedaluwarsa
+                        <input id="cardYear" inputmode="numeric" autocomplete="cc-exp-year" maxlength="4" class="sk-input mt-1" placeholder="YYYY">
+                    </label>
+                    <label class="col-span-2 text-xs font-medium text-sk-secondary">CVV
+                        <input id="cardCvv" type="password" inputmode="numeric" autocomplete="cc-csc" maxlength="4" class="sk-input mt-1" placeholder="CVV">
+                    </label>
+                    <p class="col-span-2 text-[11px] text-sk-muted">Detail kartu ditokenisasi oleh Midtrans di browser dan tidak dikirim ke server TipPingu.</p>
                 </div>
 
                 <!-- Multimedia Type Selector -->
@@ -169,7 +196,7 @@
                         <span id="feeRequested">Rp0</span>
                     </div>
                     <div class="mb-2 flex items-center justify-between text-sk-secondary">
-                        <span>Biaya QRIS ({{ rtrim(rtrim(number_format((float) config('donation.mdr_rate', '0.007') * 100, 2, '.', ''), '0'), '.') }}%)</span>
+                        <span>Biaya terkonfigurasi <span id="feeRateLabel"></span></span>
                         <span id="feeAmount">Rp0</span>
                     </div>
                     <div class="mb-2 flex items-center justify-between text-xs text-sk-muted">
@@ -182,29 +209,36 @@
                         <span id="feeGross">Rp0</span>
                     </div>
                     <div class="mt-1 flex items-center justify-between text-xs text-emerald-400">
-                        <span>Diterima kreator</span>
+                        <span>Perkiraan bersih kreator*</span>
                         <span id="feeNet">Rp0</span>
                     </div>
+                    <p class="mt-2 text-[10px] leading-relaxed text-sk-muted">*Biaya MDR merchant Midtrans mengikuti kontrak akun dan tidak tersedia untuk dikalkulasi otomatis. Angka ini hanya memakai tarif TipPingu yang dikonfigurasi.</p>
                 </div>
 
                 <x-turnstile action="donate" id="turnstile-donate" />
 
                 <button id="submitBtn" type="submit" class="sk-btn sk-btn-primary w-full py-3 text-sm">
-                    Bayar dengan QRIS
+                    Bayar
                 </button>
             </form>
         </section>
 
-        <!-- Payment QRIS Status Card -->
+        <!-- Payment instruction and status card -->
         <section id="paymentCard" hidden class="sk-card-elevated mt-6 p-5 text-center sm:p-6">
             <div id="statusBadge" class="mx-auto mb-3 inline-flex items-center rounded-full border border-sk-pending/40 bg-sk-pending/15 px-3 py-1 text-xs font-semibold text-[#FDE047]">
                 Menunggu Pembayaran
             </div>
             <p class="text-xs text-sk-secondary">Order ID: <span id="orderIdText" class="font-mono text-sk-text"></span></p>
+            <p class="mt-1 text-xs text-sk-secondary">Pembayaran untuk <span class="font-semibold text-sk-text">{{ $creator->display_name }}</span></p>
             <p id="payTotalText" class="mt-1 text-2xl font-bold text-sk-text"></p>
+            <div id="paymentInstructions" class="mx-auto my-4 max-w-md space-y-2 text-sm text-sk-secondary"></div>
+            <button id="snapPaymentButton" type="button" hidden class="sk-btn sk-btn-primary mt-2 inline-flex px-5 py-2.5 text-sm">Lanjutkan pembayaran</button>
+            <a id="paymentActionLink" hidden target="_blank" rel="noopener noreferrer" class="sk-btn sk-btn-primary mt-2 inline-flex px-5 py-2.5 text-sm">Lanjutkan pembayaran</a>
 
-            <div id="qrWrap" class="mx-auto my-4 inline-block rounded-2xl border border-sk-border bg-white p-3">
-                <img id="qrImg" alt="Kode QRIS Pembayaran" class="h-60 w-60 max-w-full object-contain">
+            <div id="qrWrap" hidden class="mx-auto my-4 inline-flex rounded-2xl border border-sk-red-bright/50 bg-sk-sidebar p-3 shadow-lg">
+                <div class="rounded-xl bg-white p-3">
+                    <img id="qrImg" alt="Kode QR Pembayaran" class="h-60 w-60 max-w-full object-contain">
+                </div>
             </div>
 
             <p id="expiryText" class="text-sm text-sk-secondary"></p>
@@ -224,10 +258,19 @@
     </main>
 
     @push('scripts')
+    @if (config('donation.client_key'))
+        <script src="{{ config('donation.is_production') ? 'https://api.midtrans.com/v2/assets/js/midtrans.js' : 'https://api.sandbox.midtrans.com/v2/assets/js/midtrans.js' }}"
+                data-client-key="{{ config('donation.client_key') }}"></script>
+        @if (config('donation.payment_methods.dana') !== null || config('donation.payment_methods.ovo') !== null)
+            <script src="{{ config('donation.is_production') ? 'https://app.midtrans.com/snap/snap.js' : 'https://app.sandbox.midtrans.com/snap/snap.js' }}"
+                    data-client-key="{{ config('donation.client_key') }}"></script>
+        @endif
+    @endif
     <script>
     (() => {
         const username = @json($creator->username);
-        const mdrRate = Number(@json((string) config('donation.mdr_rate', '0.007')));
+        const donationStatusUrl = @json(url('/api/donations'));
+        const paymentMethods = @json(config('donation.payment_methods', []));
         const feeBearer = @json($creator->fee_bearer->value);
         const maxMessage = Number(@json((int) $creator->max_message_length));
 
@@ -243,6 +286,12 @@
         const payTotalText = document.getElementById('payTotalText');
         const qrWrap = document.getElementById('qrWrap');
         const qrImg = document.getElementById('qrImg');
+        const paymentInstructions = document.getElementById('paymentInstructions');
+        const snapPaymentButton = document.getElementById('snapPaymentButton');
+        const paymentActionLink = document.getElementById('paymentActionLink');
+        const paymentMethodInput = document.getElementById('paymentMethodInput');
+        const methodFeeNotice = document.getElementById('methodFeeNotice');
+        const cardFields = document.getElementById('cardFields');
         const expiryText = document.getElementById('expiryText');
         const countdownText = document.getElementById('countdownText');
         const newDonationBtn = document.getElementById('newDonationBtn');
@@ -283,6 +332,9 @@
         let idempotencyKey = null;
 
         let activeMediaType = 'text';
+        let activePaymentMethod = 'qris';
+        let paymentCreated = false;
+        let snapPaymentToken = null;
         let recordedFile = null;
         let recordedDuration = 0;
         let selectedAudioFile = null;
@@ -326,6 +378,24 @@
             panelVideoLink.hidden = type !== 'video_link';
             panelVoiceNote.hidden = type !== 'voice_note';
             panelAudio.hidden = type !== 'audio';
+        }
+
+        function setPaymentMethod(method) {
+            if (!Object.prototype.hasOwnProperty.call(paymentMethods, method)) return;
+            activePaymentMethod = method;
+            paymentMethodInput.value = method;
+            idempotencyKey = null;
+            cardFields.hidden = method !== 'credit_card';
+
+            document.querySelectorAll('.payment-method').forEach((button) => {
+                const active = button.dataset.paymentMethod === method;
+                button.setAttribute('aria-pressed', String(active));
+                button.classList.toggle('border-sk-red-bright', active);
+                button.classList.toggle('ring-1', active);
+                button.classList.toggle('ring-sk-red-bright', active);
+            });
+
+            updateFeePreview();
         }
 
         function parseVideoPreview(raw) {
@@ -522,6 +592,9 @@
 
         function updateFeePreview() {
             const requested = Math.max(0, Math.floor(Number(amountInput.value || 0)));
+            const configuredRate = paymentMethods[activePaymentMethod]?.fee_rate;
+            const hasConfiguredRate = configuredRate !== undefined && configuredRate !== null && configuredRate !== '';
+            const mdrRate = hasConfiguredRate ? Number(configuredRate) : 0;
             let gross = requested;
             if (feeBearer === 'donor' && mdrRate >= 0 && mdrRate < 0.5) {
                 gross = Math.ceil(requested / (1 - mdrRate));
@@ -533,6 +606,146 @@
             document.getElementById('feeAmount').textContent = fmtRp(fee);
             document.getElementById('feeGross').textContent = fmtRp(gross);
             document.getElementById('feeNet').textContent = fmtRp(net);
+            document.getElementById('feeRateLabel').textContent = hasConfiguredRate ? `(${(mdrRate * 100).toLocaleString('id-ID')}%)` : '';
+            methodFeeNotice.textContent = hasConfiguredRate
+                ? 'Biaya di atas memakai tarif TipPingu yang dikonfigurasi.'
+                : 'Tarif metode ini belum dikonfigurasi. MDR merchant Midtrans mengikuti kontrak akun.';
+        }
+
+        function showPaymentInstructions(data) {
+            const details = data.payment_details || {};
+            const method = paymentMethods[details.method] || {};
+            const actions = Array.isArray(details.actions) ? details.actions : [];
+            paymentInstructions.replaceChildren();
+            snapPaymentButton.hidden = true;
+            snapPaymentToken = null;
+            paymentActionLink.hidden = true;
+            paymentActionLink.removeAttribute('href');
+            paymentActionLink.textContent = 'Lanjutkan pembayaran';
+
+            if (typeof details.snap_token === 'string' && details.snap_token !== '') {
+                snapPaymentToken = details.snap_token;
+                qrWrap.hidden = true;
+                paymentInstructions.textContent = details.method === 'ovo'
+                    ? 'Lanjutkan melalui halaman pembayaran Midtrans, lalu selesaikan persetujuan dari aplikasi OVO.'
+                    : 'Lanjutkan ke halaman pembayaran Midtrans untuk menyelesaikan pembayaran DANA.';
+                snapPaymentButton.textContent = `Bayar dengan ${method.label || 'e-wallet'}`;
+                snapPaymentButton.hidden = false;
+                if (typeof details.redirect_url === 'string' && /^https:\/\/app(?:\.sandbox)?\.midtrans\.com\/snap\/v2\/vtweb\//i.test(details.redirect_url)) {
+                    paymentActionLink.href = details.redirect_url;
+                    paymentActionLink.textContent = 'Buka halaman pembayaran Midtrans';
+                    paymentActionLink.hidden = false;
+                }
+                return;
+            }
+
+            if (data.payment_type === 'gopay') {
+                const qrAction = actions.find((item) =>
+                    item.name === 'generate-qr-code' && /^https:\/\//i.test(item.url || '')
+                );
+                const qrUrl = qrAction?.url || null;
+                const deeplink = actions.find((item) =>
+                    item.name === 'deeplink-redirect' && /^https:\/\//i.test(item.url || '')
+                );
+
+                qrWrap.hidden = !qrUrl;
+                if (qrUrl) {
+                    qrImg.src = qrUrl;
+                    qrImg.alt = 'Kode QR GoPay';
+                    paymentInstructions.textContent = 'Scan QR GoPay ini menggunakan aplikasi GoPay.';
+                } else if (deeplink) {
+                    paymentInstructions.textContent = 'Lanjutkan pembayaran melalui aplikasi GoPay.';
+                } else {
+                    paymentInstructions.textContent = 'Instruksi pembayaran GoPay tidak tersedia dari Midtrans.';
+                }
+
+                if (deeplink) {
+                    paymentActionLink.href = deeplink.url;
+                    paymentActionLink.textContent = 'Buka aplikasi GoPay';
+                    paymentActionLink.hidden = false;
+                }
+
+                return;
+            }
+
+            if (data.payment_type === 'qris' && data.payment_url_or_qr) {
+                qrWrap.hidden = false;
+                qrImg.src = data.payment_url_or_qr;
+                qrImg.alt = 'Kode QRIS Pembayaran';
+                paymentInstructions.textContent = 'Scan QRIS menggunakan aplikasi pembayaran pilihan Anda.';
+                paymentActionLink.hidden = true;
+                return;
+            }
+
+            qrWrap.hidden = true;
+            const rows = [];
+            if (details.va_number) rows.push(['Nomor Virtual Account', details.va_number]);
+            if (details.bank) rows.push(['Bank', String(details.bank).toUpperCase()]);
+            if (details.biller_code) rows.push(['Kode perusahaan', details.biller_code]);
+            if (details.bill_key) rows.push(['Bill key', details.bill_key]);
+            if (details.payment_code) rows.push([details.store || method.label || 'Kode pembayaran', details.payment_code]);
+            rows.forEach(([label, value]) => {
+                const row = document.createElement('p');
+                row.className = 'rounded-lg border border-sk-border bg-sk-bg p-3';
+                row.textContent = `${label}: ${value}`;
+                paymentInstructions.append(row);
+            });
+
+            const action = actions.find((item) =>
+                ['deeplink-redirect', 'web_redirect', 'redirect_url'].includes(item.name) && /^https:\/\//i.test(item.url || '')
+            );
+            const url = data.payment_url_or_qr || action?.url;
+            if (url && /^https:\/\//i.test(url)) {
+                paymentActionLink.href = url;
+                paymentActionLink.hidden = false;
+            } else {
+                paymentActionLink.removeAttribute('href');
+                paymentActionLink.hidden = true;
+            }
+            if (!rows.length && paymentActionLink.hidden) {
+                paymentInstructions.textContent = method.label
+                    ? `Ikuti instruksi ${method.label} pada aplikasi atau halaman pembayaran.`
+                    : 'Ikuti instruksi pembayaran dari penyedia.';
+            } else if (paymentActionLink.hidden && details.method === 'credit_card') {
+                paymentInstructions.textContent = 'Permintaan kartu sedang diproses. Status akan diperbarui otomatis.';
+            }
+        }
+
+        function tokenizeCard() {
+            if (activePaymentMethod !== 'credit_card') return Promise.resolve(null);
+            if (!window.MidtransNew3ds || typeof window.MidtransNew3ds.getCardToken !== 'function') {
+                return Promise.reject(new Error('Tokenisasi kartu Midtrans tidak tersedia. Periksa Client Key dan koneksi.'));
+            }
+
+            return new Promise((resolve, reject) => {
+                window.MidtransNew3ds.getCardToken({
+                    card_number: document.getElementById('cardNumber').value.replace(/\s+/g, ''),
+                    card_exp_month: document.getElementById('cardMonth').value,
+                    card_exp_year: document.getElementById('cardYear').value,
+                    card_cvv: document.getElementById('cardCvv').value,
+                    gross_amount: String(getGrossAmount()),
+                    secure: true,
+                }, (response) => {
+                    document.getElementById('cardNumber').value = '';
+                    document.getElementById('cardMonth').value = '';
+                    document.getElementById('cardYear').value = '';
+                    document.getElementById('cardCvv').value = '';
+                    if (String(response?.status_code) === '200' && typeof response.token_id === 'string') {
+                        resolve(response.token_id);
+                    } else {
+                        reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.'));
+                    }
+                });
+            });
+        }
+
+        function getGrossAmount() {
+            const requested = Math.max(0, Math.floor(Number(amountInput.value || 0)));
+            const configuredRate = paymentMethods[activePaymentMethod]?.fee_rate;
+            const rate = configuredRate === undefined || configuredRate === null || configuredRate === '' ? 0 : Number(configuredRate);
+            return feeBearer === 'donor' && rate >= 0 && rate < 0.5
+                ? Math.ceil(requested / (1 - rate))
+                : requested;
         }
 
         function updateStatusUI(status) {
@@ -549,6 +762,8 @@
 
             if (status !== 'pending') {
                 qrWrap.hidden = true;
+                snapPaymentButton.hidden = true;
+                paymentActionLink.hidden = true;
                 newDonationBtn.hidden = false;
                 clearInterval(pollTimer);
                 clearInterval(countdownTimer);
@@ -565,20 +780,26 @@
         function startPolling(orderId, expiresAt) {
             clearInterval(pollTimer);
             clearInterval(countdownTimer);
-            const deadline = new Date(expiresAt).getTime();
+            const deadline = expiresAt ? new Date(expiresAt).getTime() : NaN;
 
             const tick = () => {
+                if (!Number.isFinite(deadline)) {
+                    countdownText.textContent = '';
+                    return;
+                }
                 const diff = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
                 const m = String(Math.floor(diff / 60)).padStart(2, '0');
                 const s = String(diff % 60).padStart(2, '0');
                 countdownText.textContent = diff > 0 ? `Sisa waktu: ${m}:${s}` : 'Waktu pembayaran habis';
             };
             tick();
-            countdownTimer = setInterval(tick, 1000);
+            if (Number.isFinite(deadline)) {
+                countdownTimer = setInterval(tick, 1000);
+            }
 
             pollTimer = setInterval(async () => {
                 try {
-                    const res = await fetch(`/api/donations/${encodeURIComponent(orderId)}`, {
+                    const res = await fetch(`${donationStatusUrl}/${encodeURIComponent(orderId)}`, {
                         headers: { Accept: 'application/json' },
                     });
                     if (!res.ok) return;
@@ -587,6 +808,20 @@
                 } catch (_) {}
             }, 5000);
         }
+
+        snapPaymentButton.addEventListener('click', () => {
+            if (!snapPaymentToken || !window.snap || typeof window.snap.pay !== 'function') {
+                showToast('Halaman pembayaran Midtrans belum tersedia. Muat ulang halaman lalu coba lagi.');
+                return;
+            }
+
+            window.snap.pay(snapPaymentToken, {
+                onSuccess: () => showToast('Midtrans menerima pembayaran. Status akan diperbarui otomatis.', 'success'),
+                onPending: () => showToast('Menunggu konfirmasi pembayaran. Status akan diperbarui otomatis.', 'success'),
+                onError: () => showToast('Proses pembayaran belum berhasil. Periksa status transaksi di halaman ini.'),
+                onClose: () => showToast('Halaman pembayaran ditutup. Anda masih dapat melanjutkan pembayaran selama transaksi menunggu.'),
+            });
+        });
 
         function makeIdempotencyKey() {
             if (window.crypto?.randomUUID) return window.crypto.randomUUID();
@@ -599,6 +834,9 @@
                 idempotencyKey = null;
                 updateFeePreview();
             });
+            document.querySelectorAll('.payment-method').forEach((button) => {
+                button.addEventListener('click', () => setPaymentMethod(button.dataset.paymentMethod));
+            });
         });
 
         amountInput.addEventListener('input', () => { idempotencyKey = null; updateFeePreview(); });
@@ -608,6 +846,8 @@
 
         newDonationBtn.addEventListener('click', () => {
             paymentCard.hidden = true;
+            paymentCreated = false;
+            snapPaymentToken = null;
             donateForm.reset();
             setMediaType('text');
             clearVoiceNote();
@@ -626,7 +866,7 @@
             e.preventDefault();
             toast.hidden = true;
             submitBtn.disabled = true;
-            submitBtn.textContent = 'Memproses QRIS...';
+            submitBtn.textContent = 'Memproses pembayaran...';
 
             idempotencyKey ??= makeIdempotencyKey();
 
@@ -635,8 +875,11 @@
                 fd.append('username', username);
                 fd.append('donor_name', String(document.getElementById('donor_name').value || '').trim());
                 fd.append('amount', String(Number(amountInput.value || 0)));
+                fd.append('payment_method', activePaymentMethod);
                 fd.append('message', String(messageInput.value || ''));
                 fd.append('media_type', activeMediaType);
+                const cardToken = await tokenizeCard();
+                if (cardToken) fd.append('card_token', cardToken);
 
                 const turnstileToken = donateForm.querySelector('[name="cf-turnstile-response"]')?.value || '';
                 if (turnstileToken) fd.append('cf-turnstile-response', turnstileToken);
@@ -655,10 +898,11 @@
                     if (selectedAudioDuration > 0) fd.append('duration_seconds', String(selectedAudioDuration));
                 }
 
-                const res = await fetch('/api/donations', {
+                const res = await fetch(@json(route('donations.store')), {
                     method: 'POST',
                     headers: {
                         Accept: 'application/json',
+                        'X-CSRF-TOKEN': @json(csrf_token()),
                         'Idempotency-Key': idempotencyKey,
                     },
                     body: fd,
@@ -670,16 +914,20 @@
                 }
 
                 paymentCard.hidden = false;
-                qrWrap.hidden = !data.payment_url_or_qr;
                 newDonationBtn.hidden = true;
                 orderIdText.textContent = data.order_id;
                 payTotalText.textContent = fmtRp(data.gross_amount);
-                if (data.payment_url_or_qr) {
-                    qrImg.src = data.payment_url_or_qr;
-                }
-                expiryText.textContent = 'Scan sebelum ' + new Date(data.expires_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                showPaymentInstructions(data);
+                const expiresAt = data.expires_at ? new Date(data.expires_at) : null;
+                const validExpiry = expiresAt && Number.isFinite(expiresAt.getTime()) ? expiresAt : null;
+                expiryText.textContent = validExpiry
+                    ? 'Batas waktu pembayaran: ' + validExpiry.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                    : '';
                 updateStatusUI(data.status);
-                startPolling(data.order_id, data.expires_at);
+                paymentCreated = true;
+                if (data.status === 'pending') {
+                    startPolling(data.order_id, validExpiry?.toISOString() ?? null);
+                }
                 paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 idempotencyKey = null;
             } catch (err) {
@@ -688,11 +936,12 @@
                     try { window.turnstile.reset('#turnstile-donate'); } catch (_) {}
                 }
             } finally {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Bayar dengan QRIS';
+                submitBtn.disabled = paymentCreated;
+                submitBtn.textContent = paymentCreated ? 'Transaksi dibuat' : 'Bayar';
             }
         });
 
+        setPaymentMethod('qris');
         updateFeePreview();
     })();
     </script>

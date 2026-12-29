@@ -31,6 +31,7 @@ class Donation extends Model
         'video_embed_url',
         'media_asset_id',
         'payment_url_or_qr',
+        'payment_details',
         'expires_at',
     ];
 
@@ -45,6 +46,7 @@ class Donation extends Model
             'fee_bearer' => FeeBearer::class,
             'mdr_rate' => 'decimal:6',
             'status' => DonationStatus::class,
+            'payment_details' => 'array',
             'expires_at' => 'datetime',
             'paid_at' => 'datetime',
             'refunded_at' => 'datetime',

@@ -28,12 +28,12 @@ class ResetPasswordNotification extends Notification
         $resetUrl = url('/reset-password/'.$this->token.'?email='.urlencode((string) $notifiable->getEmailForPasswordReset()));
 
         return (new MailMessage)
-            ->subject('Reset Password Akun Supportku')
-            ->greeting('Halo, '.($notifiable->name ?? 'Pengguna Supportku').'!')
-            ->line('Kami menerima permintaan untuk mereset password akun Supportku Anda.')
+            ->subject('Reset Password Akun TipPingu')
+            ->greeting('Halo, '.($notifiable->name ?? 'Pengguna TipPingu').'!')
+            ->line('Kami menerima permintaan untuk mereset password akun TipPingu Anda.')
             ->action('Reset Password Sekarang', $resetUrl)
             ->line("Tautan reset password ini akan kedaluwarsa dalam {$expireMinutes} menit dan hanya dapat digunakan satu kali.")
             ->line('Jika Anda tidak meminta reset password, abaikan email ini. Password akun Anda tetap aman dan tidak akan berubah.')
-            ->salutation('Salam hormat, Tim Supportku');
+            ->salutation('Salam hormat, Tim TipPingu');
     }
 }

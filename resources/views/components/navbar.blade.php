@@ -20,13 +20,8 @@
                 </svg>
             </button>
 
-            <div class="flex min-w-0 items-center gap-2.5 lg:hidden">
-                <span class="sk-gradient-bg flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" aria-hidden="true">
-                    <svg class="h-4 w-4 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
-                    </svg>
-                </span>
-                <span class="truncate text-sm font-bold tracking-[0.12em] text-sk-text">SUPPORTKU</span>
+            <div class="flex min-w-0 items-center lg:hidden">
+                <x-brand-logo size="sm" :href="url('/')" />
             </div>
 
             <h1 id="skNavbarTitle" class="hidden truncate text-lg font-semibold tracking-tight text-sk-text lg:block">{{ $pageTitle }}</h1>

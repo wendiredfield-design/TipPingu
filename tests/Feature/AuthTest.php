@@ -8,11 +8,26 @@ use App\Models\Creator;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.turnstile.enabled' => true,
+            'services.turnstile.site_key' => 'test-site-key',
+            'services.turnstile.secret_key' => 'test-secret-key',
+            'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
+        ]);
+    }
 
     public function test_creator_can_register_and_receives_scoped_expiring_token(): void
     {
@@ -22,6 +37,7 @@ class AuthTest extends TestCase
             'email' => 'baru@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ]);
 
         $res->assertCreated()
@@ -55,12 +71,14 @@ class AuthTest extends TestCase
         $this->postJson('/api/login', [
             'email' => 'demo@example.test',
             'password' => 'WrongPassword',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertUnauthorized();
 
         // Good password
         $login = $this->postJson('/api/login', [
             'email' => 'demo@example.test',
             'password' => 'Secret123',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertOk();
 
         $token = $login->json('token');
@@ -108,12 +126,14 @@ class AuthTest extends TestCase
             $this->postJson('/api/login', [
                 'email' => 'nobody@example.test',
                 'password' => 'WrongPass1',
+                'cf-turnstile-response' => 'test-turnstile-token',
             ])->assertUnauthorized();
         }
 
         $this->postJson('/api/login', [
             'email' => 'nobody@example.test',
             'password' => 'WrongPass1',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertTooManyRequests();
     }
 
@@ -152,6 +172,7 @@ class AuthTest extends TestCase
             'email' => 'satu@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertCreated()
             ->assertJsonPath('creator.username', 'demo_user');
 
@@ -161,6 +182,7 @@ class AuthTest extends TestCase
             'email' => 'dua@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['username']);
     }

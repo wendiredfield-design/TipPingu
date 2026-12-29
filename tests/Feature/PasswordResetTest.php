@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
@@ -16,6 +17,20 @@ use Tests\TestCase;
 class PasswordResetTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'services.turnstile.enabled' => true,
+            'services.turnstile.site_key' => 'test-site-key',
+            'services.turnstile.secret_key' => 'test-secret-key',
+            'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
+        ]);
+    }
 
     public function test_forgot_password_page_renders_and_login_has_link(): void
     {
@@ -36,10 +51,12 @@ class PasswordResetTest extends TestCase
 
         $resExisting = $this->postJson('/api/forgot-password', [
             'email' => 'registered@example.test',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertOk();
 
         $resUnknown = $this->postJson('/api/forgot-password', [
             'email' => 'unknown@example.test',
+            'cf-turnstile-response' => 'test-turnstile-token',
         ])->assertOk();
 
         // Exact same generic anti-enumeration message

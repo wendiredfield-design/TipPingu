@@ -118,7 +118,7 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            if (in_array($state, ['expire', 'deny', 'cancel'], true) || $fraudStatus === 'deny') {
+            if (in_array($state, ['expire', 'deny', 'cancel', 'failure'], true) || $fraudStatus === 'deny') {
                 $newStatus = $state === 'expire' ? DonationStatus::Expired : DonationStatus::Failed;
                 $donation->forceFill([
                     'status' => $newStatus->value,

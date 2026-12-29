@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
             <h2 class="text-base font-semibold text-sk-text">Customer Service Multimedia</h2>
-            <p class="mt-0.5 text-xs text-sk-secondary">Kirim pesan teks, link video, voice note, atau file audio/musik dengan aman ke tim Supportku.</p>
+            <p class="mt-0.5 text-xs text-sk-secondary">Kirim pesan teks, link video, voice note, atau file audio/musik dengan aman ke tim TipPingu.</p>
         </div>
         <x-button id="csNewTicketOpenBtn" size="sm">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -24,7 +24,7 @@
             <div id="csTicketEmpty" hidden class="p-4">
                 <x-empty-state
                     title="Belum ada tiket bantuan"
-                    description="Buat tiket baru untuk menghubungi tim Customer Service Supportku."
+                    description="Buat tiket baru untuk menghubungi tim Customer Service TipPingu."
                 />
             </div>
         </section>

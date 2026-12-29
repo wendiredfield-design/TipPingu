@@ -25,9 +25,10 @@ class DonationController
 
         $data = $request->validate([
             'amount' => ['required', 'integer', "min:{$minAmount}", "max:{$maxGlobal}"],
+            'payment_method' => ['sometimes', 'required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
         ]);
 
-        return response()->json(CreateDonation::estimateFee($creator, (int) $data['amount']));
+        return response()->json(CreateDonation::estimateFee($creator, (int) $data['amount'], $data['payment_method'] ?? 'qris'));
     }
 
     public function store(StoreDonationRequest $request, CreateDonation $action): JsonResponse
@@ -44,6 +45,8 @@ class DonationController
             'fee_amount' => (string) $d->fee_amount,
             'net_amount' => (string) $d->net_amount,
             'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
+            'payment_type' => $d->payment_type,
+            'payment_details' => $d->payment_details,
             'media' => $d->formattedMedia(60),
             'payment_url_or_qr' => $d->payment_url_or_qr,
             'expires_at' => $d->expires_at?->toIso8601String(),
@@ -67,6 +70,8 @@ class DonationController
             'gross_amount' => (int) $d->gross_amount,
             'fee_bearer' => $d->fee_bearer?->value ?? 'creator',
             'status' => $d->status->value,
+            'payment_type' => $d->payment_type,
+            'payment_details' => $d->status->value === 'pending' ? $d->payment_details : null,
             'payment_url_or_qr' => $d->status->value === 'pending' ? $d->payment_url_or_qr : null,
             'expires_at' => $d->expires_at?->toIso8601String(),
             'paid_at' => $d->paid_at?->toIso8601String(),

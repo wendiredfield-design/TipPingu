@@ -1,5 +1,6 @@
 <script type="module">
 const INITIAL_TAB = @json($initialTab ?? 'overview');
+const API_BASE = @json(url('/api'));
 const TOKEN_KEY = 'donasi_sanctum_token';
 const CREATOR_FLAG_KEY = 'donasi_has_creator';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
@@ -198,7 +199,7 @@ async function api(path, options = {}) {
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(options.headers || {}),
     };
-    const res = await fetch('/api/' + path, { ...options, headers });
+    const res = await fetch(API_BASE + '/' + path, { ...options, headers });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== 'login') {
         const err = new Error(data.message || 'Sesi berakhir, silakan login kembali.');
@@ -265,7 +266,7 @@ function switchTab(tab) {
     if (desktopTitle) desktopTitle.textContent = title;
     if (mobileTitle) mobileTitle.textContent = title;
 
-    window.SupportkuUI?.closeDrawer?.();
+    window.TipPinguUI?.closeDrawer?.();
 
     if (tab === 'admin-payouts') loadAdminPayouts(adminPayoutPage);
     if (tab === 'admin-cs') loadAdminCsTickets();
@@ -311,10 +312,10 @@ function setRtStatus(label, online) {
 function connectRealtime() {
     if (!window.Echo || !creatorInfo) return;
     try {
-        window.Echo.connector.options.authEndpoint = '/api/broadcasting/auth';
+        window.Echo.connector.options.authEndpoint = API_BASE + '/broadcasting/auth';
         window.Echo.connector.options.auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } };
         if (window.Echo.connector.pusher?.config) {
-            window.Echo.connector.pusher.config.authEndpoint = '/api/broadcasting/auth';
+            window.Echo.connector.pusher.config.authEndpoint = API_BASE + '/broadcasting/auth';
             window.Echo.connector.pusher.config.auth = { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } };
         }
         echoChannel = window.Echo.private(`creator.${creatorInfo.id}`);
@@ -773,7 +774,7 @@ function openAdminPayoutAction(action, payout) {
     const confirm = document.getElementById('adminPayoutActionConfirm');
     confirm.textContent = action === 'approve' ? 'Setujui Payout' : action === 'pay' ? 'Konfirmasi Dibayar' : 'Tolak Payout';
     confirm.className = 'sk-btn px-4 py-2 text-sm ' + (action === 'reject' ? 'sk-btn-danger' : 'sk-btn-primary');
-    window.SupportkuUI?.openModal('adminPayoutActionModal');
+    window.TipPinguUI?.openModal('adminPayoutActionModal');
 }
 
 async function submitAdminPayoutAction(e) {
@@ -786,7 +787,7 @@ async function submitAdminPayoutAction(e) {
     adminPayoutActionSubmitting = true;
     try {
         const res = await api(`admin/payouts/${id}/${action}`, { method: 'POST', body: JSON.stringify(payload) });
-        window.SupportkuUI?.closeModal('adminPayoutActionModal');
+        window.TipPinguUI?.closeModal('adminPayoutActionModal');
         activeAdminPayoutAction = null;
         notify(res.message || 'Aksi payout berhasil.', 'success');
         await loadAdminPayouts(adminPayoutPage);
@@ -944,11 +945,20 @@ function populateProfileForm() {
     document.getElementById('profileAvatar').textContent = display.charAt(0).toUpperCase() || '?';
     document.getElementById('profileCardName').textContent = display;
     document.getElementById('profileCardEmail').textContent = currentUser.email || '-';
-    document.getElementById('profileCardRole').textContent = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Administrator') : (hasCreator ? 'Kreator' : 'Pengguna');
+    const roleLabel = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Administrator') : (hasCreator ? 'Kreator' : 'User / Pendukung');
+    document.getElementById('profileCardRole').textContent = roleLabel;
     document.getElementById('profileCardUsername').textContent = creatorInfo ? `@${creatorInfo.username}` : 'Tanpa profil kreator';
     document.getElementById('profName').value = currentUser.name || '';
     document.getElementById('profEmail').value = currentUser.email || '';
     document.getElementById('profDisplayWrap').hidden = !hasCreator;
+    const roleDesc = document.getElementById('profileRoleDesc');
+    if (roleDesc) roleDesc.textContent = `Peran aktif: ${roleLabel}`;
+    const donateWrap = document.getElementById('profileDonateUrlWrap');
+    const donateInput = document.getElementById('profileDonateUrl');
+    if (donateWrap && donateInput) {
+        donateWrap.hidden = !hasCreator || !creatorInfo?.donate_url;
+        donateInput.value = creatorInfo?.donate_url || '';
+    }
     if (hasCreator && creatorInfo) {
         document.getElementById('profDisplayName').value = creatorInfo.display_name || '';
     }
@@ -956,8 +966,11 @@ function populateProfileForm() {
 
 function populateSettingsForm() {
     const card = document.getElementById('settingsCreatorCard');
-    card.hidden = !hasCreator || !creatorInfo;
-    if (!hasCreator || !creatorInfo) return;
+    const noCard = document.getElementById('settingsNoCreatorCard');
+    const isCreatorActive = hasCreator && Boolean(creatorInfo);
+    if (card) card.hidden = !isCreatorActive;
+    if (noCard) noCard.hidden = isCreatorActive;
+    if (!isCreatorActive) return;
     document.getElementById('setMinAmount').value = creatorInfo.min_amount;
     document.getElementById('setMaxMsg').value = creatorInfo.max_message_length;
     document.getElementById('setFeeBearer').value = creatorInfo.fee_bearer || 'creator';
@@ -1171,7 +1184,7 @@ document.getElementById('payoutForm').onsubmit = async (e) => {
 
 // CS Bindings
 document.getElementById('csRefreshBtn').onclick = loadCsTickets;
-document.getElementById('csNewTicketOpenBtn').onclick = () => window.SupportkuUI?.openModal('csNewTicketModal');
+document.getElementById('csNewTicketOpenBtn').onclick = () => window.TipPinguUI?.openModal('csNewTicketModal');
 document.getElementById('csNewType').onchange = (e) => {
     const v = e.target.value;
     document.getElementById('csNewVideoWrap').hidden = v !== 'video_link';
@@ -1184,7 +1197,7 @@ document.getElementById('csNewTicketForm').onsubmit = async (e) => {
         const fd = new FormData(e.target);
         const res = await api('cs/tickets', { method: 'POST', body: fd });
         notify(res.message || 'Tiket dibuat.', 'success');
-        window.SupportkuUI?.closeModal('csNewTicketModal');
+        window.TipPinguUI?.closeModal('csNewTicketModal');
         e.target.reset();
         document.getElementById('csNewVideoWrap').hidden = true;
         document.getElementById('csNewAudioWrap').hidden = true;
@@ -1330,8 +1343,22 @@ document.getElementById('adminCsReplyForm').onsubmit = async (e) => {
 };
 
 // Profile & Settings bindings
+document.getElementById('profileCopyUrlBtn')?.addEventListener('click', async () => {
+    const val = document.getElementById('profileDonateUrl')?.value || '';
+    if (!val) return;
+    try {
+        await navigator.clipboard.writeText(val);
+        notify('Tautan donasi berhasil disalin.', 'success');
+    } catch {
+        notify('Gagal menyalin otomatis. Silakan salin manual.', 'warning');
+    }
+});
+
 document.getElementById('profileForm').onsubmit = async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('profSaveBtn');
+    const origText = btn?.textContent || 'Simpan Perubahan Profil';
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
     try {
         const payload = { name: document.getElementById('profName').value.trim() };
         if (hasCreator) payload.display_name = document.getElementById('profDisplayName').value.trim();
@@ -1341,11 +1368,18 @@ document.getElementById('profileForm').onsubmit = async (e) => {
         updateNavbarProfile();
         populateProfileForm();
         notify(res.message || 'Profil disimpan.', 'success');
-    } catch (err) { notify(err.message, 'error'); }
+    } catch (err) {
+        notify(err.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
 };
 
 document.getElementById('settingsForm').onsubmit = async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('setSaveBtn');
+    const origText = btn?.textContent || 'Simpan Pengaturan';
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
     try {
         const payload = {
             min_amount: Number(document.getElementById('setMinAmount').value),
@@ -1355,18 +1389,30 @@ document.getElementById('settingsForm').onsubmit = async (e) => {
         };
         const res = await api('creator/settings', { method: 'PATCH', body: JSON.stringify(payload) });
         if (res.creator) creatorInfo = res.creator;
+        populateSettingsForm();
         notify(res.message || 'Pengaturan disimpan.', 'success');
-    } catch (err) { notify(err.message, 'error'); }
+    } catch (err) {
+        notify(err.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
 };
 
 document.getElementById('changePasswordForm').onsubmit = async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('pwdSaveBtn');
+    const origText = btn?.textContent || 'Ubah Password';
+    if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
     try {
         const payload = Object.fromEntries(new FormData(e.target));
         const res = await api('creator/password', { method: 'PATCH', body: JSON.stringify(payload) });
         e.target.reset();
         notify(res.message || 'Password berhasil diubah.', 'success');
-    } catch (err) { notify(err.message, 'error'); }
+    } catch (err) {
+        notify(err.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
 };
 
 if (token) {

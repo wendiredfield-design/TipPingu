@@ -11,6 +11,13 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDonationRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (! $this->has('payment_method')) {
+            $this->merge(['payment_method' => 'qris']);
+        }
+    }
+
     public function rules(): array
     {
         $creator = Creator::where('username', $this->string('username')->value())->first();
@@ -23,6 +30,8 @@ class StoreDonationRequest extends FormRequest
             'username' => ['required', 'string', 'max:30', 'exists:creators,username'],
             'donor_name' => ['required', 'string', 'min:1', 'max:50'],
             'amount' => ['required', 'integer', "min:{$minAmount}", "max:{$maxGlobal}"],
+            'payment_method' => ['required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
+            'card_token' => ['required_if:payment_method,credit_card', 'nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
             'media_type' => ['nullable', 'in:text,video_link,voice_note,audio'],
             'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link'],

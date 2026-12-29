@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="tp-tile" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1E22"/>
+      <stop offset="100%" stop-color="#080808"/>
+    </linearGradient>
+    <linearGradient id="tp-scarf" x1="28" y1="70" x2="96" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF4757"/>
+      <stop offset="50%" stop-color="#E32636"/>
+      <stop offset="100%" stop-color="#8F0E15"/>
+    </linearGradient>
+    <linearGradient id="tp-coin" x1="80" y1="56" x2="114" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B5121B"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="url(#tp-tile)" stroke="#E32636" stroke-width="4"/>
+  <path d="M62 18 C41 18 29 33 28 56 C27 72 26 84 29 98 C32 110 44 116 62 116 C80 116 92 110 95 98 C98 84 97 72 96 56 C95 33 83 18 62 18 Z" fill="#18181D"/>
+  <path d="M62 39 C55 30 38 33 36 50 C35 60 38 66 42 71 C37 77 35 87 37 97 C40 107 49 112 62 112 C75 112 84 107 87 97 C89 87 87 77 82 71 C86 66 89 60 88 50 C86 33 69 30 62 39 Z" fill="#F5F5F5"/>
+  <circle cx="49" cy="52" r="6" fill="#080808"/>
+  <circle cx="47" cy="49.5" r="2.2" fill="#FFFFFF"/>
+  <circle cx="75" cy="52" r="6" fill="#080808"/>
+  <circle cx="73" cy="49.5" r="2.2" fill="#FFFFFF"/>
+  <path d="M53 58 C53 53.5 71 53.5 71 58 C71 63 65 68 62 68.5 C59 68 53 63 53 58 Z" fill="#F59E0B"/>
+  <path d="M40 80 L25 103 C24 106 27 109 32 108 L41 111 L52 86 Z" fill="#B5121B"/>
+  <path d="M31 71 C31 67 37 66 43 68 C53 73 71 73 81 68 C87 66 93 67 93 71 L92 82 C92 86 86 88 79 88 C68 90 56 90 45 88 C38 88 32 86 32 82 Z" fill="url(#tp-scarf)"/>
+  <circle cx="98" cy="74" r="18" fill="url(#tp-coin)" stroke="#080808" stroke-width="2"/>
+  <path d="M98 81 C98 81 91 76.5 91 71.8 C91 69.2 93 67.5 95.3 67.5 C96.7 67.5 97.6 68.3 98 69.2 C98.4 68.3 99.3 67.5 100.7 67.5 C103 67.5 105 69.2 105 71.8 C105 76.5 98 81 98 81 Z" fill="#FEF3C7"/>
+</svg>

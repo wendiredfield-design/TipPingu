@@ -8,7 +8,9 @@ interface PaymentGateway
 {
     public function isConfigured(): bool;
 
-    public function charge(string $orderId, int $amount): array;
+    public function charge(string $orderId, int $amount, string $method, ?string $cardToken = null): array;
+
+    public function createSnapTransaction(string $orderId, int $amount, string $method, string $donorName): array;
 
     public function status(string $orderId): array;
 

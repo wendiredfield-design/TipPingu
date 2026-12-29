@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Models\WebhookLog;
 use App\Services\Payment\MidtransService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -155,6 +157,207 @@ class MidtransWebhookTest extends TestCase
             'currency' => 'IDR',
             'signature_key' => strtoupper(hash('sha512', 'ORD120010000.00secret')),
         ]));
+    }
+
+    public function test_midtrans_charge_uses_selected_payment_method_and_returns_its_instructions(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+        ]);
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'transaction_id' => 'tx-va-001',
+                'payment_type' => 'bank_transfer',
+                'va_numbers' => [['bank' => 'bca', 'va_number' => '1234567890']],
+            ], 201),
+        ]);
+
+        $charge = (new MidtransService)->charge('ORDER-VA-1', 10000, 'bank_bca');
+
+        $this->assertSame('bank_transfer', $charge['payment_type']);
+        $this->assertSame('1234567890', $charge['details']['va_number']);
+        Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://api.sandbox.midtrans.com/v2/charge'
+            && $request['payment_type'] === 'bank_transfer'
+            && $request['bank_transfer']['bank'] === 'bca'
+        );
+    }
+
+    public function test_gopay_charge_keeps_qr_and_deeplink_actions_separate(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+        ]);
+        $qrUrl = 'https://api.sandbox.midtrans.com/v2/gopay/tx-gopay-001/qr-code';
+        $deeplinkUrl = 'https://simulator.sandbox.midtrans.com/gopay/partner/app/payment-link';
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'transaction_id' => 'tx-gopay-001',
+                'payment_type' => 'gopay',
+                'actions' => [
+                    ['name' => 'generate-qr-code', 'method' => 'GET', 'url' => $qrUrl],
+                    ['name' => 'deeplink-redirect', 'method' => 'GET', 'url' => $deeplinkUrl],
+                ],
+            ], 201),
+        ]);
+
+        $charge = (new MidtransService)->charge('ORDER-GOPAY-1', 10000, 'gopay');
+
+        $this->assertSame($qrUrl, $charge['qr_url']);
+        $this->assertSame([
+            ['name' => 'generate-qr-code', 'url' => $qrUrl],
+            ['name' => 'deeplink-redirect', 'url' => $deeplinkUrl],
+        ], $charge['details']['actions']);
+    }
+
+    public function test_gopay_deeplink_is_not_used_as_the_qr_url_when_qr_action_is_missing(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+        ]);
+        $deeplinkUrl = 'https://simulator.sandbox.midtrans.com/gopay/partner/app/payment-link';
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'transaction_id' => 'tx-gopay-002',
+                'payment_type' => 'gopay',
+                'actions' => [
+                    ['name' => 'deeplink-redirect', 'method' => 'GET', 'url' => $deeplinkUrl],
+                ],
+            ], 201),
+        ]);
+
+        $charge = (new MidtransService)->charge('ORDER-GOPAY-2', 10000, 'gopay');
+
+        $this->assertNull($charge['qr_url']);
+        $this->assertSame($deeplinkUrl, $charge['details']['actions'][0]['url']);
+    }
+
+    public function test_qris_charge_keeps_the_qr_code_action_as_its_payment_url(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+        ]);
+        $qrUrl = 'https://api.sandbox.midtrans.com/v2/qris/tx-qris-001/qr-code';
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'transaction_id' => 'tx-qris-001',
+                'payment_type' => 'qris',
+                'actions' => [
+                    ['name' => 'generate-qr-code', 'method' => 'GET', 'url' => $qrUrl],
+                ],
+            ], 201),
+        ]);
+
+        $charge = (new MidtransService)->charge('ORDER-QRIS-1', 10000, 'qris');
+
+        $this->assertSame('qris', $charge['payment_type']);
+        $this->assertSame($qrUrl, $charge['qr_url']);
+    }
+
+    public function test_midtrans_core_charge_maps_ewallet_card_mandiri_and_store_options(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+        ]);
+        Http::fake(fn (ClientRequest $request) => Http::response([
+            'transaction_id' => 'tx-'.$request['transaction_details']['order_id'],
+            'payment_type' => $request['payment_type'],
+        ], 201));
+
+        $service = new MidtransService;
+        $service->charge('ORDER-GOPAY-1', 10000, 'gopay');
+        $service->charge('ORDER-SHOPEE-1', 10000, 'shopeepay');
+        $service->charge('ORDER-CARD-1', 10000, 'credit_card', 'midtrans-card-token');
+        $service->charge('ORDER-MANDIRI-1', 10000, 'bank_mandiri');
+        $service->charge('ORDER-ALFA-1', 10000, 'alfamart');
+
+        Http::assertSent(fn (ClientRequest $request): bool => $request['payment_type'] === 'gopay'
+            && $request['gopay']['enable_callback'] === true
+        );
+        Http::assertSent(fn (ClientRequest $request): bool => $request['payment_type'] === 'shopeepay'
+            && isset($request['shopeepay']['callback_url'])
+        );
+        Http::assertSent(fn (ClientRequest $request): bool => $request['payment_type'] === 'credit_card'
+            && $request['credit_card']['token_id'] === 'midtrans-card-token'
+        );
+        Http::assertSent(fn (ClientRequest $request): bool => $request['payment_type'] === 'echannel'
+            && isset($request['echannel']['bill_info1'])
+        );
+        Http::assertSent(fn (ClientRequest $request): bool => $request['payment_type'] === 'cstore'
+            && $request['cstore']['store'] === 'alfamart'
+        );
+    }
+
+    public function test_snap_wallet_transaction_uses_only_the_selected_official_payment_channel(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.base_url' => 'https://api.sandbox.midtrans.com',
+            'donation.is_production' => false,
+            'donation.payment_methods.dana' => [
+                'label' => 'DANA',
+                'payment_type' => 'dana',
+                'integration' => 'snap',
+                'snap_payment_type' => 'dana',
+            ],
+            'donation.payment_methods.ovo' => [
+                'label' => 'OVO',
+                'payment_type' => 'ovo',
+                'integration' => 'snap',
+                'snap_payment_type' => 'ovo',
+            ],
+        ]);
+        Http::fake(fn (ClientRequest $request) => Http::response([
+            'token' => $request['enabled_payments'][0].'-snap-token',
+            'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/'.$request['enabled_payments'][0].'-token',
+        ], 201));
+
+        $service = new MidtransService;
+        $dana = $service->createSnapTransaction('ORDER-DANA-1', 10000, 'dana', 'Budi');
+        $ovo = $service->createSnapTransaction('ORDER-OVO-1', 10000, 'ovo', 'Rina');
+
+        $this->assertSame('dana-snap-token', $dana['token']);
+        $this->assertSame('ovo-snap-token', $ovo['token']);
+        Http::assertSent(fn (ClientRequest $request): bool => $request->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions'
+            && $request['enabled_payments'] === ['dana']
+            && $request['customer_details']['first_name'] === 'Budi'
+        );
+        Http::assertSent(fn (ClientRequest $request): bool => $request['enabled_payments'] === ['ovo']
+            && $request['customer_details']['first_name'] === 'Rina'
+        );
+    }
+
+    public function test_snap_redirect_url_is_rejected_if_it_is_not_the_current_midtrans_host(): void
+    {
+        config([
+            'donation.server_key' => 'SB-Mid-server-test-key',
+            'donation.is_production' => false,
+            'donation.payment_methods.dana' => [
+                'payment_type' => 'dana',
+                'integration' => 'snap',
+                'snap_payment_type' => 'dana',
+            ],
+        ]);
+        Http::fake([
+            'app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'dana-snap-token',
+                'redirect_url' => 'https://example.test/checkout',
+            ], 201),
+        ]);
+
+        $charge = (new MidtransService)->createSnapTransaction('ORDER-DANA-2', 10000, 'dana', 'Budi');
+
+        $this->assertSame('dana-snap-token', $charge['token']);
+        $this->assertNull($charge['redirect_url']);
     }
 
     public function test_midtrans_environment_and_base_url_mismatch_is_rejected(): void

@@ -76,14 +76,9 @@
 
 <div class="flex h-full flex-col">
     <!-- Brand -->
-    <a href="{{ url('/') }}" class="flex items-center gap-3 border-b border-sk-border px-5 py-5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sk-red-bright">
-        <span class="sk-gradient-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" aria-hidden="true">
-            <svg class="h-5 w-5 text-sk-text" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M13.2 2 4.5 13.4h6.1L10.8 22l8.7-11.4h-6.1L13.2 2Z" />
-            </svg>
-        </span>
-        <span class="text-base font-bold tracking-[0.14em] text-sk-text">SUPPORTKU</span>
-    </a>
+    <div class="border-b border-sk-border px-5 py-4">
+        <x-brand-logo size="md" :href="url('/')" :show-tagline="true" />
+    </div>
 
     <!-- Navigation -->
     <nav aria-label="Menu navigasi kreator" class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
@@ -145,7 +140,14 @@
     </nav>
 
     <!-- Bottom info -->
-    <div class="border-t border-sk-border px-4 py-4">
+    <div class="space-y-2 border-t border-sk-border px-4 py-4">
+        <a href="{{ url('/forum') }}" class="flex items-center gap-2 text-xs font-medium text-sk-secondary transition hover:text-sk-text">
+            <svg class="h-4 w-4 text-[#FF8A93]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 12.75c1.148 0 2.278.08 3.383.237 1.037.146 1.866.966 1.866 2.013 0 3.728-2.35 6.75-5.25 6.75S6.75 18.728 6.75 15c0-1.046.83-1.867 1.866-2.013A24.204 24.204 0 0 1 12 12.75Z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 12.75v9M9.75 9.75a2.25 2.25 0 1 1 4.5 0M4.5 12h3m9 0h3" />
+            </svg>
+            Forum &amp; Laporan Bug
+        </a>
         <a href="{{ url('/') }}" class="flex items-center gap-2 text-xs font-medium text-sk-secondary transition hover:text-sk-text">
             <svg class="h-4 w-4 text-sk-red-bright" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />

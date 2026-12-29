@@ -16,7 +16,7 @@ class MidtransService implements PaymentGateway
         return is_string($key) && trim($key) !== '';
     }
 
-    public function charge(string $orderId, int $amount): array
+    public function charge(string $orderId, int $amount, string $method, ?string $cardToken = null): array
     {
         if (! $this->isConfigured()) {
             throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
@@ -27,9 +27,15 @@ class MidtransService implements PaymentGateway
         }
 
         $expiry = max(5, min(1440, (int) config('donation.expiry_minutes', 15)));
+        $methods = config('donation.payment_methods', []);
+        $selected = $methods[$method] ?? null;
+        if (! is_array($selected) || ! is_string($selected['payment_type'] ?? null)) {
+            throw new \InvalidArgumentException('Metode pembayaran tidak didukung.');
+        }
 
-        $response = $this->client()->post('/v2/charge', [
-            'payment_type' => 'qris',
+        $paymentType = $selected['payment_type'];
+        $payload = [
+            'payment_type' => $paymentType,
             'transaction_details' => [
                 'order_id' => $orderId,
                 'gross_amount' => $amount,
@@ -38,20 +44,137 @@ class MidtransService implements PaymentGateway
                 'expiry_duration' => $expiry,
                 'unit' => 'minute',
             ],
-        ])->throw();
+        ];
+
+        if ($paymentType === 'bank_transfer') {
+            $payload['bank_transfer'] = ['bank' => $selected['bank']];
+        } elseif ($paymentType === 'echannel') {
+            $payload['echannel'] = [
+                'bill_info1' => 'Pembayaran donasi',
+                'bill_info2' => $orderId,
+            ];
+        } elseif ($paymentType === 'gopay') {
+            $payload['gopay'] = ['enable_callback' => true, 'callback_url' => url('/')];
+        } elseif ($paymentType === 'shopeepay') {
+            $payload['shopeepay'] = ['callback_url' => url('/')];
+        } elseif ($paymentType === 'cstore') {
+            $payload['cstore'] = ['store' => $selected['store']];
+        } elseif ($paymentType === 'credit_card') {
+            if (! is_string($cardToken) || trim($cardToken) === '') {
+                throw new \InvalidArgumentException('Token kartu tidak valid.');
+            }
+            $payload['credit_card'] = [
+                'token_id' => $cardToken,
+                'authentication' => true,
+            ];
+        }
+
+        $response = $this->client()->post('/v2/charge', $payload)->throw();
 
         $data = $response->json();
-        $url = collect($data['actions'] ?? [])->firstWhere('name', 'generate-qr-code')['url'] ?? null;
+        $actions = collect($data['actions'] ?? [])
+            ->filter(fn ($action): bool => is_array($action)
+                && is_string($action['name'] ?? null)
+                && is_string($action['url'] ?? null)
+                && $action['url'] !== '')
+            ->map(fn (array $action): array => ['name' => $action['name'], 'url' => $action['url']])
+            ->values()
+            ->all();
+        if (is_string($data['redirect_url'] ?? null) && $data['redirect_url'] !== '') {
+            $actions[] = ['name' => 'redirect_url', 'url' => $data['redirect_url']];
+        }
+        $qrUrl = collect($actions)->firstWhere('name', 'generate-qr-code')['url'] ?? null;
+        $redirectUrl = collect($actions)->first(
+            fn (array $action): bool => in_array($action['name'], ['deeplink-redirect', 'web_redirect', 'redirect_url'], true)
+        )['url'] ?? null;
+        $url = $paymentType === 'gopay' ? $qrUrl : ($qrUrl ?? $redirectUrl);
         $transactionId = $data['transaction_id'] ?? null;
 
-        if (! is_string($url) || $url === '' || ! is_string($transactionId) || $transactionId === '') {
-            throw new \RuntimeException($data['status_message'] ?? 'QRIS gagal dibuat');
+        if (! is_string($transactionId) || $transactionId === '') {
+            throw new \RuntimeException($data['status_message'] ?? 'Transaksi Midtrans gagal dibuat.');
+        }
+
+        $details = [
+            'method' => $method,
+            'payment_type' => $paymentType,
+            'actions' => $actions,
+        ];
+        if (isset($data['va_numbers'][0]) && is_array($data['va_numbers'][0])) {
+            $details['va_number'] = $data['va_numbers'][0]['va_number'] ?? null;
+            $details['bank'] = $data['va_numbers'][0]['bank'] ?? null;
+        }
+        foreach (['permata_va_number', 'bill_key', 'biller_code', 'payment_code', 'store', 'transaction_status', 'fraud_status'] as $key) {
+            if (isset($data[$key]) && is_scalar($data[$key])) {
+                $details[$key] = (string) $data[$key];
+            }
         }
 
         return [
             'transaction_id' => $transactionId,
-            'qr_url' => $url,
-            'payment_type' => is_string($data['payment_type'] ?? null) ? $data['payment_type'] : 'qris',
+            'qr_url' => is_string($url) ? $url : null,
+            'payment_type' => is_string($data['payment_type'] ?? null) ? $data['payment_type'] : $paymentType,
+            'details' => $details,
+        ];
+    }
+
+    public function createSnapTransaction(string $orderId, int $amount, string $method, string $donorName): array
+    {
+        if (! $this->isConfigured()) {
+            throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
+        }
+
+        if ($amount <= 0) {
+            throw new \InvalidArgumentException('Nominal transaksi harus lebih dari 0.');
+        }
+
+        $selected = config("donation.payment_methods.{$method}");
+        if (! is_array($selected) || ($selected['integration'] ?? null) !== 'snap' || ! is_string($selected['snap_payment_type'] ?? null)) {
+            throw new \InvalidArgumentException('Metode pembayaran Snap tidak didukung.');
+        }
+
+        $baseUrl = (bool) config('donation.is_production', false)
+            ? 'https://app.midtrans.com'
+            : 'https://app.sandbox.midtrans.com';
+        $response = Http::baseUrl($baseUrl)
+            ->withBasicAuth((string) config('donation.server_key'), '')
+            ->acceptJson()
+            ->connectTimeout(5)
+            ->timeout(10)
+            ->retry(2, 200, throw: false)
+            ->post('/snap/v1/transactions', [
+                'transaction_details' => [
+                    'order_id' => $orderId,
+                    'gross_amount' => $amount,
+                ],
+                'enabled_payments' => [$selected['snap_payment_type']],
+                'customer_details' => [
+                    'first_name' => $donorName,
+                ],
+            ])
+            ->throw();
+
+        $data = $response->json();
+        if (! is_array($data) || ! is_string($data['token'] ?? null) || $data['token'] === '') {
+            throw new \RuntimeException('Midtrans tidak mengembalikan token pembayaran Snap yang valid.');
+        }
+
+        $redirectUrl = $data['redirect_url'] ?? null;
+        $parts = is_string($redirectUrl) ? parse_url($redirectUrl) : false;
+        $expectedHost = (bool) config('donation.is_production', false)
+            ? 'app.midtrans.com'
+            : 'app.sandbox.midtrans.com';
+        if (
+            ! is_array($parts)
+            || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || strtolower((string) ($parts['host'] ?? '')) !== $expectedHost
+            || ! str_starts_with((string) ($parts['path'] ?? ''), '/snap/v2/vtweb/')
+        ) {
+            $redirectUrl = null;
+        }
+
+        return [
+            'token' => $data['token'],
+            'redirect_url' => $redirectUrl,
         ];
     }
 

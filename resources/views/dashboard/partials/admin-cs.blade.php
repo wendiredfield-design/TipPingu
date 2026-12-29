@@ -66,7 +66,7 @@
                         <input id="adminCsReplyVideo" type="url" hidden placeholder="https://www.youtube.com/watch?v=..." class="sk-input min-w-[200px] flex-1 text-xs">
                         <input id="adminCsReplyFile" type="file" hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm,.3gp,audio/*" class="sk-input min-w-[200px] flex-1 text-xs">
                     </div>
-                    <textarea id="adminCsReplyBody" rows="2" maxlength="2000" placeholder="Tulis balasan resmi tim Supportku..." class="sk-input resize-none text-sm"></textarea>
+                    <textarea id="adminCsReplyBody" rows="2" maxlength="2000" placeholder="Tulis balasan resmi tim TipPingu..." class="sk-input resize-none text-sm"></textarea>
                     <div class="flex justify-end">
                         <x-button id="adminCsReplySubmitBtn" type="submit" size="sm">Kirim Balasan Admin</x-button>
                     </div>
