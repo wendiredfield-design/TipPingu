@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Security;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -97,6 +98,23 @@ class TurnstileService
         }
 
         $verifyUrl = (string) config('services.turnstile.verify_url', 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
+        $urlParts = parse_url($verifyUrl);
+        if (
+            ! is_array($urlParts)
+            || strtolower((string) ($urlParts['scheme'] ?? '')) !== 'https'
+            || strtolower((string) ($urlParts['host'] ?? '')) !== 'challenges.cloudflare.com'
+            || ($urlParts['path'] ?? null) !== '/turnstile/v0/siteverify'
+            || isset($urlParts['user'], $urlParts['pass'], $urlParts['query'], $urlParts['fragment'])
+        ) {
+            Log::critical('turnstile.invalid_verify_url');
+
+            return [
+                'success' => false,
+                'message' => 'Konfigurasi layanan verifikasi CAPTCHA tidak valid. Hubungi administrator.',
+                'error_codes' => ['invalid-verify-url'],
+            ];
+        }
+
         $timeout = max(2, min(15, (int) config('services.turnstile.timeout', 5)));
 
         try {
@@ -105,31 +123,38 @@ class TurnstileService
                 ->acceptJson()
                 ->post($verifyUrl, $payload);
 
-            if (! $response->ok()) {
-                Log::warning('turnstile.verify_http_error', ['status' => $response->status()]);
-
-                return [
-                    'success' => false,
-                    'message' => 'Gagal menghubungi layanan verifikasi CAPTCHA. Silakan coba lagi.',
-                    'error_codes' => ['http-'.$response->status()],
-                ];
-            }
-
             $body = $response->json();
-            $success = is_array($body) && ($body['success'] ?? false) === true;
-            $errorCodes = is_array($body['error-codes'] ?? null)
+            $errorCodes = is_array($body) && is_array($body['error-codes'] ?? null)
                 ? array_values(array_map('strval', $body['error-codes']))
                 : [];
 
-            if (! $success) {
-                Log::info('turnstile.verify_failed', [
-                    'ip' => $ip,
+            if (! $response->ok()) {
+                Log::warning('turnstile.verify_http_error', [
+                    'status' => $response->status(),
                     'error_codes' => $errorCodes,
+                    'ip_hash' => $this->ipHash($ip),
                 ]);
 
                 return [
                     'success' => false,
-                    'message' => 'Verifikasi keamanan CAPTCHA gagal atau kedaluwarsa. Silakan coba lagi.',
+                    'message' => $this->failureMessage($errorCodes) ?? ($errorCodes === []
+                        ? 'Gagal menghubungi layanan verifikasi CAPTCHA. Silakan coba lagi.'
+                        : 'Layanan verifikasi CAPTCHA sedang tidak tersedia. Silakan coba sesaat lagi.'),
+                    'error_codes' => $errorCodes ?: ['http-'.$response->status()],
+                ];
+            }
+
+            $success = is_array($body) && ($body['success'] ?? false) === true;
+
+            if (! $success) {
+                Log::info('turnstile.verify_failed', [
+                    'error_codes' => $errorCodes,
+                    'ip_hash' => $this->ipHash($ip),
+                ]);
+
+                return [
+                    'success' => false,
+                    'message' => $this->failureMessage($errorCodes) ?? 'Verifikasi keamanan CAPTCHA gagal. Silakan coba lagi.',
                     'error_codes' => $errorCodes,
                 ];
             }
@@ -138,13 +163,49 @@ class TurnstileService
                 Log::warning('turnstile.action_mismatch', [
                     'expected' => $expectedAction,
                     'received' => $body['action'],
-                    'ip' => $ip,
+                    'ip_hash' => $this->ipHash($ip),
                 ]);
 
                 return [
                     'success' => false,
                     'message' => 'Verifikasi keamanan CAPTCHA tidak sesuai untuk formulir ini.',
                     'error_codes' => ['action-mismatch'],
+                ];
+            }
+
+            $hostname = isset($body['hostname']) && is_string($body['hostname'])
+                ? strtolower(rtrim(trim($body['hostname']), '.'))
+                : null;
+            $requestHost = request()?->getHost();
+            if ($hostname !== null && $hostname !== '' && is_string($requestHost) && $requestHost !== '') {
+                $requestHost = strtolower(rtrim(trim($requestHost), '.'));
+                if ($hostname !== $requestHost) {
+                    Log::warning('turnstile.hostname_mismatch', [
+                        'expected' => $requestHost,
+                        'received' => $hostname,
+                        'ip_hash' => $this->ipHash($ip),
+                    ]);
+
+                    return [
+                        'success' => false,
+                        'message' => 'Verifikasi CAPTCHA tidak cocok dengan domain ini. Muat ulang halaman lalu coba lagi.',
+                        'error_codes' => ['hostname-mismatch'],
+                    ];
+                }
+            }
+
+            // Cloudflare tokens are single-use; enforce replay protection locally as well,
+            // because local/dev site keys may accept the same token twice.
+            $replayKey = 'turnstile:used:'.hash('sha256', trim($secret)."\0".$token);
+            if (! Cache::add($replayKey, true, 300)) {
+                Log::warning('turnstile.token_reused', [
+                    'ip_hash' => $this->ipHash($ip),
+                ]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Verifikasi CAPTCHA sudah digunakan atau kedaluwarsa. Selesaikan ulang verifikasi.',
+                    'error_codes' => ['timeout-or-duplicate'],
                 ];
             }
 
@@ -156,7 +217,7 @@ class TurnstileService
         } catch (\Throwable $e) {
             Log::warning('turnstile.verify_exception', [
                 'error' => $e->getMessage(),
-                'ip' => $ip,
+                'ip_hash' => $this->ipHash($ip),
             ]);
 
             return [
@@ -165,5 +226,31 @@ class TurnstileService
                 'error_codes' => ['network-error'],
             ];
         }
+    }
+
+    private function failureMessage(array $errorCodes): ?string
+    {
+        if (array_intersect(['invalid-input-secret', 'missing-input-secret'], $errorCodes) !== []) {
+            return 'Konfigurasi verifikasi CAPTCHA tidak valid. Hubungi administrator.';
+        }
+
+        if (in_array('timeout-or-duplicate', $errorCodes, true)) {
+            return 'Verifikasi CAPTCHA kedaluwarsa atau sudah digunakan. Selesaikan ulang verifikasi.';
+        }
+
+        if (in_array('missing-input-response', $errorCodes, true)) {
+            return 'Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.';
+        }
+
+        if (array_intersect(['invalid-input-response', 'bad-request'], $errorCodes) !== []) {
+            return 'Token verifikasi CAPTCHA tidak valid. Selesaikan ulang verifikasi.';
+        }
+
+        return null;
+    }
+
+    private function ipHash(?string $ip): ?string
+    {
+        return $ip !== null && $ip !== '' ? substr(hash('sha256', $ip), 0, 16) : null;
     }
 }

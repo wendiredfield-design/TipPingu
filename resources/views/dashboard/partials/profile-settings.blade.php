@@ -74,7 +74,7 @@
                     <li>• Semua hak akses User / Pendukung</li>
                     <li>• Halaman donasi publik <span class="font-mono text-sk-text">/u/username</span></li>
                     <li>• Riwayat donasi, Wallet &amp; Liability ledger</li>
-                    <li>• Pengajuan Payout &amp; OBS Overlay + TTS</li>
+                    <li>• Pengajuan Payout &amp; Streaming Overlay + TTS</li>
                 </ul>
             </div>
 
@@ -119,7 +119,7 @@
                 <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sk-border bg-sk-bg/70 px-4 py-3">
                     <div>
                         <p class="text-sm font-medium text-sk-text">Aktifkan Text-to-Speech (TTS)</p>
-                        <p class="text-xs text-sk-secondary">Bacakan pesan teks donasi otomatis di OBS Overlay (id-ID).</p>
+                        <p class="text-xs text-sk-secondary">Bacakan pesan teks donasi otomatis di Streaming Overlay (id-ID).</p>
                     </div>
                     <input id="setTtsEnabled" type="checkbox" class="h-4.5 w-4.5 accent-[#E32636]">
                 </label>

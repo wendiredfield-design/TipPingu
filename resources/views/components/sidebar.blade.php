@@ -41,7 +41,7 @@
         ],
         [
             'key' => 'overlay',
-            'label' => 'OBS Overlay',
+            'label' => 'Streaming Overlay',
             'href' => url('/dashboard'),
             'enabled' => $isTabs,
             'scope' => 'creator',

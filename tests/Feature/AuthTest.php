@@ -37,7 +37,7 @@ class AuthTest extends TestCase
             'email' => 'baru@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ]);
 
         $res->assertCreated()
@@ -71,14 +71,14 @@ class AuthTest extends TestCase
         $this->postJson('/api/login', [
             'email' => 'demo@example.test',
             'password' => 'WrongPassword',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertUnauthorized();
 
         // Good password
         $login = $this->postJson('/api/login', [
             'email' => 'demo@example.test',
             'password' => 'Secret123',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertOk();
 
         $token = $login->json('token');
@@ -126,14 +126,14 @@ class AuthTest extends TestCase
             $this->postJson('/api/login', [
                 'email' => 'nobody@example.test',
                 'password' => 'WrongPass1',
-                'cf-turnstile-response' => 'test-turnstile-token',
+                'cf-turnstile-response' => $this->turnstileToken(),
             ])->assertUnauthorized();
         }
 
         $this->postJson('/api/login', [
             'email' => 'nobody@example.test',
             'password' => 'WrongPass1',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertTooManyRequests();
     }
 
@@ -172,7 +172,7 @@ class AuthTest extends TestCase
             'email' => 'satu@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertCreated()
             ->assertJsonPath('creator.username', 'demo_user');
 
@@ -182,7 +182,7 @@ class AuthTest extends TestCase
             'email' => 'dua@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['username']);
     }

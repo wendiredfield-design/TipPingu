@@ -25,6 +25,7 @@ class MidtransWebhookTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['donation.client_key' => 'SB-Mid-client-test-key']);
         $user = User::factory()->create();
         $creator = Creator::create([
             'user_id' => $user->id,

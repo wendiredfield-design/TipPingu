@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Events\DonationAlertDispatched;
 use App\Events\OverlayControlSkip;
+use App\Events\OverlayTestAlert;
 use App\Http\Requests\StorePayoutRequest;
 use App\Models\Creator;
 use App\Models\User;
@@ -15,6 +16,7 @@ use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -241,10 +243,77 @@ class CreatorController
 
         if ($item) {
             $item->update(['state' => 'skipped']);
-            OverlayControlSkip::dispatch($creator->overlay_token, (int) $item->donation_id);
+            OverlayControlSkip::dispatch($creator->overlay_token, (string) $item->public_id);
         }
 
         return response()->json(['message' => 'OK']);
+    }
+
+    public function overlaySettings(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+
+        return response()->json([
+            'settings' => $creator->overlaySettings(),
+            'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function updateOverlaySettings(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $minGlobal = (int) config('donation.min_amount_global', 1000);
+        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+
+        $settings = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'alert_duration' => ['required', 'integer', 'min:5', 'max:60'],
+            'minimum_amount' => ['required', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'position' => ['required', 'in:top-left,top-center,top-right,center-left,center,center-right,bottom-left,bottom-center,bottom-right'],
+            'font_family' => ['sometimes', 'in:sans,serif,mono'],
+            'text_size' => ['required', 'integer', 'min:16', 'max:48'],
+            'accent_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'theme' => ['required', 'in:metallic,minimal'],
+            'show_name' => ['required', 'boolean'],
+            'show_amount' => ['required', 'boolean'],
+            'show_message' => ['required', 'boolean'],
+            'sound_enabled' => ['required', 'boolean'],
+            'animation' => ['required', 'in:slide,fade,bounce,none'],
+            'volume' => ['required', 'integer', 'min:0', 'max:100'],
+        ]);
+        $settings = array_replace($creator->overlaySettings(), $settings);
+
+        $creator->forceFill(['overlay_settings' => $settings])->save();
+
+        return response()->json([
+            'message' => 'Pengaturan overlay berhasil disimpan.',
+            'settings' => $creator->fresh()->overlaySettings(),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function testOverlayAlert(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $settings = $creator->overlaySettings();
+        abort_unless($settings['enabled'], 409, 'Aktifkan overlay sebelum mengirim test alert.');
+
+        $amount = max(25_000, (int) $settings['minimum_amount']);
+        $alert = [
+            'id' => 'test-'.(string) Str::uuid(),
+            'name' => 'Donatur Contoh',
+            'amount' => $amount,
+            'message' => 'Ini adalah test alert. Tidak ada transaksi atau saldo yang dibuat.',
+            'tts' => (bool) $creator->tts_enabled,
+            'media_type' => 'text',
+            'is_test' => true,
+        ];
+        $cacheKey = 'overlay:test-alert:'.hash('sha256', (string) $creator->overlay_token);
+
+        Cache::put($cacheKey, $alert, now()->addSeconds(30));
+        OverlayTestAlert::dispatch((string) $creator->overlay_token, $alert);
+
+        return response()->json(['message' => 'Test alert dikirim.'], 202)
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function replay(Request $request, int $id): JsonResponse
@@ -252,10 +321,11 @@ class CreatorController
         $creator = $this->requireCreator($request);
         $donation = $creator->donations()->where('status', 'paid')->findOrFail($id);
 
-        $donation->overlayQueue()->updateOrCreate(
+        $queue = $donation->overlayQueue()->updateOrCreate(
             ['donation_id' => $donation->id],
             ['creator_id' => $creator->id, 'state' => 'queued', 'played_at' => null],
         );
+        $queue->forceFill(['public_id' => (string) Str::uuid()])->save();
         DonationAlertDispatched::dispatch($donation);
 
         return response()->json(['message' => 'OK']);
@@ -264,7 +334,8 @@ class CreatorController
     public function regenerate(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);
-        $creator->forceFill(['overlay_token' => (string) Str::uuid()])->save();
+        $creator->overlay_token = bin2hex(random_bytes(32));
+        $creator->save();
 
         return response()->json([
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),

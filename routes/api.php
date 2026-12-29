@@ -32,8 +32,9 @@ Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:
 Route::post('forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1,auth_forgot_password');
 Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1,auth_reset_password');
 
-// Overlay capability-URL endpoints (OBS / TikTok LIVE Studio)
+// Overlay capability-URL endpoints for Browser Source clients
 Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
+    Route::get('health', 'health');
     Route::get('pending', 'pending');
     Route::post('ack/{id}', 'ack');
 });
@@ -56,7 +57,16 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::post('payouts', 'requestPayout')->middleware([CheckAbilities::class.':creator:payout', 'throttle:5,1,payout_create']);
         Route::post('overlay/skip', 'skip')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/replay/{id}', 'replay')->middleware(CheckAbilities::class.':creator:overlay');
-        Route::post('overlay/regenerate-token', 'regenerate')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/regenerate-token', 'regenerate')->middleware([
+            CheckAbilities::class.':creator:overlay',
+            'throttle:3,1,creator_overlay_regenerate',
+        ]);
+        Route::get('overlay/settings', 'overlaySettings')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::patch('overlay/settings', 'updateOverlaySettings')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/test-alert', 'testOverlayAlert')->middleware([
+            CheckAbilities::class.':creator:overlay',
+            'throttle:3,1,creator_overlay_test_alert',
+        ]);
     });
 
     // Customer Service (CS) multimedia tickets & chat

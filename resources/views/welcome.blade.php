@@ -84,18 +84,18 @@
         ],
         [
             'key' => 'obs',
-            'title' => 'OBS Overlay',
-            'short' => 'Alert realtime transparan bertema Black & Metallic Red, lengkap dengan chime dan TTS Indonesia.',
+            'title' => 'Streaming Overlay',
+            'short' => 'Alert transparan bertema Black & Metallic Red, lengkap dengan chime dan TTS Indonesia.',
             'badge' => 'Streaming',
             'icon' => 'M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25m18 0A2.25 2.25 0 0 0 18.75 3H5.25A2.25 2.25 0 0 0 3 5.25m18 0V12a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 12V5.25',
-            'detail' => 'Pasang tautan overlay unik langsung ke OBS Studio atau TikTok LIVE Studio. Didukung Laravel Echo & Reverb dengan antrean persisten agar tidak ada alert terlewat.',
+            'detail' => 'Gunakan URL overlay pada aplikasi yang menyediakan sumber browser atau halaman web. Periksa panduan per aplikasi; kompatibilitas overlay belum diuji pada semua aplikasi streaming.',
             'points' => [
                 'Token overlay unik yang dapat dirotasi kapan saja',
                 'Fitur Skip, Replay, Chime Audio, dan Text-to-Speech (id-ID)',
                 'Header privasi no-store & tampilan transparan bebas watermark',
             ],
-            'ctaLabel' => 'Uji Alert OBS',
-            'ctaHref' => '#obs-overlay',
+            'ctaLabel' => 'Panduan Overlay',
+            'ctaHref' => url('/panduan-overlay'),
         ],
         [
             'key' => 'history',
@@ -139,7 +139,7 @@
         [
             'num' => '02',
             'title' => 'Atur Halaman & Profil',
-            'desc' => 'Kreator mengatur nama tampilan, batas donasi, penanggung biaya Midtrans, dan tautan OBS Overlay.',
+            'desc' => 'Kreator mengatur nama tampilan, batas donasi, penanggung biaya Midtrans, dan tautan Streaming Overlay.',
             'icon' => 'M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75',
         ],
         [
@@ -157,7 +157,7 @@
         [
             'num' => '05',
             'title' => 'Alert & Ledger Realtime',
-            'desc' => 'Kreator langsung menerima notifikasi, saldo masuk ke ledger, dan alert tampil di OBS.',
+            'desc' => 'Kreator menerima notifikasi pembayaran, saldo tercatat di ledger, dan alert tampil melalui overlay web.',
             'icon' => 'M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0',
         ],
     ];
@@ -169,7 +169,7 @@
         ],
         [
             'q' => 'Apa perbedaan peran User (Pendukung), Kreator, dan Admin?',
-            'a' => 'User/Pendukung dapat mengirim dukungan multimedia, mengelola profil/password, menghubungi CS, dan berdiskusi di Forum Bug. Kreator memiliki seluruh fitur User ditambah halaman donasi pribadi (/u/username), riwayat donasi, Wallet & Liability Ledger, pengajuan Payout, serta OBS Overlay + TTS. Admin bertugas menangani tiket CS, memproses persetujuan/pencairan/penolakan Payout, memoderasi Forum Bug, dan menjaga operasional platform.',
+            'a' => 'User/Pendukung dapat mengirim dukungan multimedia, mengelola profil/password, menghubungi CS, dan berdiskusi di Forum Bug. Kreator memiliki seluruh fitur User ditambah halaman donasi pribadi (/u/username), riwayat donasi, Wallet & Liability Ledger, pengajuan Payout, serta Streaming Overlay + TTS. Admin bertugas menangani tiket CS, memproses persetujuan/pencairan/penolakan Payout, memoderasi Forum Bug, dan menjaga operasional platform.',
         ],
         [
             'q' => 'Bagaimana cara menghubungi Admin atau melaporkan bug?',
@@ -184,8 +184,8 @@
             'a' => 'Ya. Setiap pembayaran diverifikasi dengan signature webhook Midtrans SHA-512, mutasi saldo dicatat dengan model ledger append-only, kekurangan dana akibat refund/chargeback dicatat terpisah pada liability, dan file media disimpan privat menggunakan signed URL.',
         ],
         [
-            'q' => 'Bagaimana cara memasang OBS Overlay TipPingu?',
-            'a' => 'Setelah mendaftar sebagai kreator, buka tab OBS Overlay di dashboard Anda, salin tautan Browser Source unik, lalu tempelkan ke OBS Studio atau TikTok LIVE Studio. Tersedia tombol Skip, Replay, chime audio, TTS Bahasa Indonesia, dan rotasi token.',
+            'q' => 'Bagaimana cara memasang Streaming Overlay TipPingu?',
+            'a' => 'Setelah mendaftar sebagai kreator, buka tab Streaming Overlay di dashboard untuk menyalin URL dan mencoba Test Alert. Lihat panduan per aplikasi di /panduan-overlay; dukungan halaman browser dan kompatibilitas overlay berbeda pada setiap aplikasi.',
         ],
     ];
 
@@ -203,7 +203,7 @@
 
 @component('layouts.guest', [
     'title' => 'TipPingu — Platform Dukungan Kreator',
-    'description' => 'TipPingu adalah platform dukungan kreator Indonesia berbasis Midtrans dengan voice note, donasi musik & audio, link video, OBS Overlay realtime, forum pelaporan bug, dan keamanan ledger append-only.',
+    'description' => 'TipPingu adalah platform dukungan kreator Indonesia berbasis Midtrans dengan voice note, donasi musik & audio, link video, streaming overlay, forum pelaporan bug, dan keamanan ledger append-only.',
 ])
     <!-- Sticky Landing Navbar -->
     <x-landing.navbar />
@@ -459,7 +459,7 @@
                             <li class="flex gap-2.5"><span class="text-[#FF8A93]">✓</span> Halaman donasi publik unik (<span class="font-mono text-xs text-sk-text">/u/username</span>)</li>
                             <li class="flex gap-2.5"><span class="text-[#FF8A93]">✓</span> Pengaturan minimal donasi, biaya Midtrans &amp; TTS</li>
                             <li class="flex gap-2.5"><span class="text-[#FF8A93]">✓</span> Riwayat donasi, Wallet &amp; Liability Ledger append-only</li>
-                            <li class="flex gap-2.5"><span class="text-[#FF8A93]">✓</span> Pengajuan Payout &amp; OBS Overlay (skip/replay/rotasi token)</li>
+                            <li class="flex gap-2.5"><span class="text-[#FF8A93]">✓</span> Pengajuan Payout &amp; Streaming Overlay (skip/replay/rotasi token)</li>
                         </ul>
                     </div>
                     <div class="mt-7">
@@ -633,7 +633,7 @@
                     Siap Mulai Bersama <span class="tp-animated-gradient">TipPingu</span>?
                 </h2>
                 <p class="relative z-10 mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-sk-secondary sm:text-base">
-                    Nikmati integrasi pembayaran Midtrans, donasi multimedia, OBS Overlay realtime, pusat Customer Service, dan Forum Pelaporan Bug dalam satu platform.
+                    Nikmati integrasi pembayaran Midtrans, donasi multimedia, Streaming Overlay, pusat Customer Service, dan Forum Pelaporan Bug dalam satu platform.
                 </p>
                 <div class="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3.5">
                     <x-button variant="primary" size="lg" :href="url('/register')" class="tp-btn-shine px-8 py-3.5">Daftar Gratis →</x-button>
@@ -651,7 +651,7 @@
                 <div class="space-y-4 lg:col-span-4">
                     <x-brand-logo size="lg" :href="url('/#beranda')" :show-tagline="true" />
                     <p class="max-w-sm text-sm leading-relaxed text-sk-secondary">
-                        Platform dukungan kreator Indonesia dengan pembayaran terintegrasi <strong class="text-sk-text">Midtrans</strong>, pesan multimedia, OBS Overlay realtime, serta keamanan ledger append-only.
+                        Platform dukungan kreator Indonesia dengan pembayaran terintegrasi <strong class="text-sk-text">Midtrans</strong>, pesan multimedia, Streaming Overlay, serta keamanan ledger append-only.
                     </p>
                     <div class="flex flex-wrap gap-2 pt-1">
                         <span class="rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3 py-1 text-[11px] font-semibold text-emerald-300">Midtrans Gateway</span>
@@ -668,7 +668,7 @@
                         <li><a href="#statistik" class="transition hover:text-sk-text">Statistik</a></li>
                         <li><a href="#fitur" class="transition hover:text-sk-text">Fitur Utama</a></li>
                         <li><a href="#cara-kerja" class="transition hover:text-sk-text">Cara Kerja</a></li>
-                        <li><a href="#obs-overlay" class="transition hover:text-sk-text">Preview &amp; OBS Overlay</a></li>
+                        <li><a href="#obs-overlay" class="transition hover:text-sk-text">Preview &amp; Streaming Overlay</a></li>
                         <li><a href="#faq" class="transition hover:text-sk-text">FAQ</a></li>
                     </ul>
                 </div>
@@ -1256,7 +1256,7 @@
                     });
                 });
 
-                // Preview 5: OBS Overlay Demo
+                // Preview 5: Streaming Overlay Demo
                 const obsBox = document.getElementById('tpObsAlertBox');
                 const obsIdle = document.getElementById('tpObsIdleText');
                 const obsMsg = document.getElementById('tpObsAlertMessage');
