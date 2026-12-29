@@ -55,6 +55,12 @@ Route::post('reset-password', [PasswordResetController::class, 'reset'])
 
 // Public creator donation & overlay routes
 Route::get('u/{username}', fn (string $username) => view('donate', ['creator' => Creator::where('username', $username)->firstOrFail()]));
+// Return address for payment apps: sends the donor back to the donation's status view
+Route::get('donasi/{orderId}', function (string $orderId) {
+    $donation = Donation::with('creator:id,username')->where('order_id', $orderId)->firstOrFail();
+
+    return redirect('/u/'.$donation->creator->username.'?order='.$donation->order_id);
+})->where('orderId', '[A-Za-z0-9\-_]{1,64}');
 Route::post('donations', [DonationController::class, 'store'])
     ->middleware('throttle:10,1,donations')
     ->name('donations.store');

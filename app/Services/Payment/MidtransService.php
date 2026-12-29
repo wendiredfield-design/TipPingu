@@ -54,9 +54,9 @@ class MidtransService implements PaymentGateway
                 'bill_info2' => $orderId,
             ];
         } elseif ($paymentType === 'gopay') {
-            $payload['gopay'] = ['enable_callback' => true, 'callback_url' => url('/')];
+            $payload['gopay'] = ['enable_callback' => true, 'callback_url' => url('/donasi/'.$orderId)];
         } elseif ($paymentType === 'shopeepay') {
-            $payload['shopeepay'] = ['callback_url' => url('/')];
+            $payload['shopeepay'] = ['callback_url' => url('/donasi/'.$orderId)];
         } elseif ($paymentType === 'cstore') {
             $payload['cstore'] = ['store' => $selected['store']];
         } elseif ($paymentType === 'credit_card') {
@@ -147,6 +147,7 @@ class MidtransService implements PaymentGateway
                     'gross_amount' => $amount,
                 ],
                 'enabled_payments' => [$selected['snap_payment_type']],
+                'callbacks' => ['finish' => url('/donasi/'.$orderId)],
                 'customer_details' => [
                     'first_name' => $donorName,
                 ],

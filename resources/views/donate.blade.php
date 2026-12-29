@@ -226,7 +226,7 @@
         <!-- Payment instruction and status card -->
         <section id="paymentCard" hidden class="sk-card-elevated mt-6 p-5 text-center sm:p-6">
             <div id="statusBadge" class="mx-auto mb-3 inline-flex items-center rounded-full border border-sk-pending/40 bg-sk-pending/15 px-3 py-1 text-xs font-semibold text-[#FDE047]">
-                Menunggu Pembayaran
+                Menunggu konfirmasi
             </div>
             <p class="text-xs text-sk-secondary">Order ID: <span id="orderIdText" class="font-mono text-sk-text"></span></p>
             <p class="mt-1 text-xs text-sk-secondary">Pembayaran untuk <span class="font-semibold text-sk-text">{{ $creator->display_name }}</span></p>
@@ -750,8 +750,8 @@
 
         function updateStatusUI(status) {
             const map = {
-                pending: ['Menunggu Pembayaran', 'border-sk-pending/40 bg-sk-pending/15 text-[#FDE047]'],
-                paid: ['Pembayaran Berhasil!', 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'],
+                pending: ['Menunggu konfirmasi', 'border-sk-pending/40 bg-sk-pending/15 text-[#FDE047]'],
+                paid: ['Berhasil', 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'],
                 expired: ['Kedaluwarsa', 'border-sk-border bg-sk-elevated text-sk-secondary'],
                 failed: ['Pembayaran Gagal', 'border-sk-danger/50 bg-sk-red/18 text-[#FF8A93]'],
                 refunded: ['Dikembalikan (Refund)', 'border-sk-red-bright/45 bg-sk-red/18 text-[#FF8A93]'],
@@ -764,6 +764,7 @@
                 qrWrap.hidden = true;
                 snapPaymentButton.hidden = true;
                 paymentActionLink.hidden = true;
+                paymentInstructions.replaceChildren();
                 newDonationBtn.hidden = false;
                 clearInterval(pollTimer);
                 clearInterval(countdownTimer);
@@ -844,7 +845,62 @@
             charCount.textContent = `${messageInput.value.length}/${maxMessage}`;
         });
 
+        const formSection = donateForm.closest('section');
+
+        function showPayment(data) {
+            formSection.hidden = true;
+            paymentCard.hidden = false;
+            newDonationBtn.hidden = true;
+            orderIdText.textContent = data.order_id;
+            payTotalText.textContent = fmtRp(data.gross_amount);
+            if (data.status === 'pending') {
+                showPaymentInstructions(data);
+            } else {
+                paymentInstructions.replaceChildren();
+            }
+            const expiresAt = data.expires_at ? new Date(data.expires_at) : null;
+            const validExpiry = expiresAt && Number.isFinite(expiresAt.getTime()) ? expiresAt : null;
+            expiryText.textContent = validExpiry
+                ? 'Batas waktu pembayaran: ' + validExpiry.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                : '';
+            updateStatusUI(data.status);
+            paymentCreated = true;
+            submitBtn.disabled = true;
+            if (data.status === 'pending') {
+                startPolling(data.order_id, validExpiry?.toISOString() ?? null);
+            }
+        }
+
+        // The order ID lives in the URL so a reload or a return from a payment app keeps the status view.
+        async function restorePayment(orderId) {
+            formSection.hidden = true;
+            try {
+                const res = await fetch(`${donationStatusUrl}/${encodeURIComponent(orderId)}`, {
+                    headers: { Accept: 'application/json' },
+                });
+                if (res.status === 404) {
+                    history.replaceState(null, '', location.pathname);
+                    formSection.hidden = false;
+                    return;
+                }
+                if (!res.ok) throw new Error('status');
+                const data = await res.json();
+                if (data.creator_username !== username) {
+                    location.replace(`/donasi/${encodeURIComponent(orderId)}`);
+                    return;
+                }
+                showPayment(data);
+            } catch (_) {
+                showToast('Status donasi belum bisa dimuat. Mencoba lagi...');
+                setTimeout(() => { toast.hidden = true; restorePayment(orderId); }, 5000);
+            }
+        }
+
         newDonationBtn.addEventListener('click', () => {
+            history.replaceState(null, '', location.pathname);
+            formSection.hidden = false;
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Bayar';
             paymentCard.hidden = true;
             paymentCreated = false;
             snapPaymentToken = null;
@@ -913,21 +969,8 @@
                     throw new Error(msg);
                 }
 
-                paymentCard.hidden = false;
-                newDonationBtn.hidden = true;
-                orderIdText.textContent = data.order_id;
-                payTotalText.textContent = fmtRp(data.gross_amount);
-                showPaymentInstructions(data);
-                const expiresAt = data.expires_at ? new Date(data.expires_at) : null;
-                const validExpiry = expiresAt && Number.isFinite(expiresAt.getTime()) ? expiresAt : null;
-                expiryText.textContent = validExpiry
-                    ? 'Batas waktu pembayaran: ' + validExpiry.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-                    : '';
-                updateStatusUI(data.status);
-                paymentCreated = true;
-                if (data.status === 'pending') {
-                    startPolling(data.order_id, validExpiry?.toISOString() ?? null);
-                }
+                history.replaceState(null, '', `${location.pathname}?order=${encodeURIComponent(data.order_id)}`);
+                showPayment(data);
                 paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 idempotencyKey = null;
             } catch (err) {
@@ -943,6 +986,9 @@
 
         setPaymentMethod('qris');
         updateFeePreview();
+
+        const returnedOrderId = new URLSearchParams(location.search).get('order');
+        if (returnedOrderId) restorePayment(returnedOrderId);
     })();
     </script>
     @endpush

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Actions\CreateDonation;
+use App\Enums\DonationStatus;
 use App\Http\Requests\StoreDonationRequest;
 use App\Jobs\ProcessPaidDonation;
 use App\Models\Creator;
@@ -13,6 +14,8 @@ use App\Models\WebhookLog;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class DonationController
 {
@@ -61,6 +64,10 @@ class DonationController
             ->where('order_id', $orderId)
             ->firstOrFail();
 
+        if ($d->status === DonationStatus::Pending) {
+            $this->refreshFromMidtrans($d);
+        }
+
         return response()->json([
             'order_id' => $d->order_id,
             'creator_username' => $d->creator->username,
@@ -98,6 +105,7 @@ class DonationController
         $loggedPayload = $this->redactWebhookPayload($payload);
 
         if (! $gateway->isConfigured()) {
+            Log::error('midtrans.webhook.rejected', ['order_id' => $orderId, 'reason' => 'server_key_not_configured']);
             WebhookLog::create([
                 'provider' => 'midtrans',
                 'order_id' => $orderId,
@@ -109,6 +117,14 @@ class DonationController
 
             return response()->json(['message' => 'Webhook rejected: gateway not configured'], 403);
         }
+
+        $context = [
+            'order_id' => $orderId,
+            'transaction_status' => $this->logValue($payload['transaction_status'] ?? null),
+            'status_code' => $this->logValue($payload['status_code'] ?? null),
+            'payment_type' => $this->logValue($payload['payment_type'] ?? null),
+        ];
+        Log::info('midtrans.webhook.received', $context);
 
         $valid = $gateway->verify($payload);
         $orderExists = $valid && $orderId !== null && Donation::where('order_id', $orderId)->exists();
@@ -131,17 +147,50 @@ class DonationController
         ]);
 
         if (! $valid) {
+            Log::warning('midtrans.webhook.rejected', $context + ['reason' => 'invalid_signature_or_payload']);
+
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 
         if (! $orderExists) {
+            Log::warning('midtrans.webhook.ignored', $context + ['reason' => 'unknown_order_id']);
+
             return response()->json(['message' => 'Ignored'], 200);
         }
 
         ProcessPaidDonation::dispatch($orderId);
         $log->update(['processed_at' => now()]);
+        Log::info('midtrans.webhook.processed', $context + [
+            'donation_status' => Donation::where('order_id', $orderId)->first()?->status->value,
+        ]);
 
         return response()->json(['message' => 'OK']);
+    }
+
+    /**
+     * Fallback for a late or missing webhook: ask Midtrans (server-side Get Status).
+     * Limited to one check per order every 10 seconds.
+     */
+    private function refreshFromMidtrans(Donation $donation): void
+    {
+        if (! Cache::add("donation:statuscheck:{$donation->order_id}", true, 10)) {
+            return;
+        }
+
+        try {
+            ProcessPaidDonation::dispatchSync($donation->order_id);
+            $donation->refresh();
+        } catch (\Throwable $e) {
+            Log::warning('donation.status_check_failed', [
+                'order_id' => $donation->order_id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function logValue(mixed $value): ?string
+    {
+        return is_string($value) ? mb_substr($value, 0, 40) : null;
     }
 
     private function redactWebhookPayload(array $payload): array
