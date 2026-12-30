@@ -435,6 +435,10 @@ class MidtransSnapRegressionTest extends TestCase
             'checkout-failed',
             'captcha-failed',
             'connection-error',
+            'https://api.midtrans.com/v2/assets/js/midtrans-new-3ds.min.js',
+            'data-environment="{{ config(\'donation.is_production\') ? \'production\' : \'sandbox\' }}"',
+            'onSuccess: (response) =>',
+            'onFailure: (response) =>',
             'status-info',
             'status-paid',
             'status-expired',
@@ -444,7 +448,13 @@ class MidtransSnapRegressionTest extends TestCase
             $this->assertStringContainsString($contract, $view, "Missing donate view contract: {$contract}");
         }
 
+        $this->assertStringNotContainsString('/v2/assets/js/midtrans.js', $view);
+
         $submitScript = substr($view, (int) strpos($view, "donateForm.addEventListener('submit'"));
+        $this->assertLessThan(
+            strpos($submitScript, 'const cardToken = await tokenizeCard();'),
+            strpos($submitScript, 'const turnstileToken = turnstileWidgetId'),
+        );
         $this->assertStringNotContainsString('idempotencyKey = null;', $submitScript);
     }
 }

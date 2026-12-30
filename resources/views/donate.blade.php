@@ -268,7 +268,8 @@
 
     @push('scripts')
     @if (config('donation.client_key'))
-        <script src="{{ config('donation.is_production') ? 'https://api.midtrans.com/v2/assets/js/midtrans.js' : 'https://api.sandbox.midtrans.com/v2/assets/js/midtrans.js' }}"
+        <script src="https://api.midtrans.com/v2/assets/js/midtrans-new-3ds.min.js"
+                data-environment="{{ config('donation.is_production') ? 'production' : 'sandbox' }}"
                 data-client-key="{{ config('donation.client_key') }}"></script>
         @if (collect(config('donation.payment_methods', []))->contains(fn ($m) => ($m['integration'] ?? null) === 'snap'))
             <script src="{{ config('donation.is_production') ? 'https://app.midtrans.com/snap/snap.js' : 'https://app.sandbox.midtrans.com/snap/snap.js' }}"
@@ -735,6 +736,22 @@
             }
 
             return new Promise((resolve, reject) => {
+                const clearCardFields = () => {
+                    document.getElementById('cardNumber').value = '';
+                    document.getElementById('cardMonth').value = '';
+                    document.getElementById('cardYear').value = '';
+                    document.getElementById('cardCvv').value = '';
+                };
+                const timeout = setTimeout(() => {
+                    clearCardFields();
+                    reject(new Error('Midtrans tidak merespons tokenisasi kartu. Silakan coba lagi.'));
+                }, 30000);
+                const finish = (callback) => {
+                    clearTimeout(timeout);
+                    clearCardFields();
+                    callback();
+                };
+
                 window.MidtransNew3ds.getCardToken({
                     card_number: document.getElementById('cardNumber').value.replace(/\s+/g, ''),
                     card_exp_month: document.getElementById('cardMonth').value,
@@ -742,16 +759,17 @@
                     card_cvv: document.getElementById('cardCvv').value,
                     gross_amount: String(getGrossAmount()),
                     secure: true,
-                }, (response) => {
-                    document.getElementById('cardNumber').value = '';
-                    document.getElementById('cardMonth').value = '';
-                    document.getElementById('cardYear').value = '';
-                    document.getElementById('cardCvv').value = '';
-                    if (String(response?.status_code) === '200' && typeof response.token_id === 'string') {
-                        resolve(response.token_id);
-                    } else {
-                        reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.'));
-                    }
+                }, {
+                    onSuccess: (response) => {
+                        if (String(response?.status_code) === '200' && typeof response.token_id === 'string') {
+                            finish(() => resolve(response.token_id));
+                        } else {
+                            finish(() => reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.')));
+                        }
+                    },
+                    onFailure: (response) => {
+                        finish(() => reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.')));
+                    },
                 });
             });
         }
@@ -1027,8 +1045,6 @@
                 fd.append('payment_method', activePaymentMethod);
                 fd.append('message', String(messageInput.value || ''));
                 fd.append('media_type', activeMediaType);
-                const cardToken = await tokenizeCard();
-                if (cardToken) fd.append('card_token', cardToken);
 
                 const turnstileWidget = donateForm.querySelector('.cf-turnstile');
                 const turnstileWidgetId = turnstileWidget?.dataset.widgetId;
@@ -1042,6 +1058,9 @@
                     throw turnstileError;
                 }
                 if (turnstileToken) fd.append('cf-turnstile-response', turnstileToken);
+
+                const cardToken = await tokenizeCard();
+                if (cardToken) fd.append('card_token', cardToken);
 
                 if (activeMediaType === 'video_link') {
                     const vUrl = String(videoUrlInput.value || '').trim();
