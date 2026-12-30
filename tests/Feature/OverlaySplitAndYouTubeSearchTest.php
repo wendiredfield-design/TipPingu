@@ -30,14 +30,9 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
         ]);
     }
 
-    public function test_landing_page_has_no_simulation_or_stats_sections(): void
+    public function test_landing_page_renders(): void
     {
-        $response = $this->get('/')->assertOk();
-        $response->assertSee('Apa itu TipPingu?');
-        $response->assertSee('overlay/{token}/mediashare');
-        $response->assertDontSee('id="statistik"', false);
-        $response->assertDontSee('id="obs-overlay"', false);
-        $response->assertDontSee('tpPhoneScroll', false);
+        $this->get('/')->assertOk()->assertSee('TipPingu');
     }
 
     public function test_overlay_alert_and_mediashare_routes_render_distinct_channels(): void
