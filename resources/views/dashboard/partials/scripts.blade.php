@@ -1701,7 +1701,7 @@ document.getElementById('profileAvatarInput')?.addEventListener('change', async 
     }
 });
 
-function fmtDur(seconds) {
+function fmtDurationLabel(seconds) {
     const s = Math.max(0, Math.floor(Number(seconds || 0)));
     const m = Math.floor(s / 60);
     const rem = s % 60;
@@ -1716,13 +1716,13 @@ function updateMediaPricingPreviews() {
     if (msPreview) {
         const durMin = Math.min(maxMs, Math.floor(minMs / rate));
         const dur10k = Math.min(maxMs, Math.floor(10000 / rate));
-        msPreview.textContent = `Simulasi: Rp${minMs.toLocaleString('id-ID')} = ${fmtDur(durMin)} • Rp10.000 = ${fmtDur(dur10k)} • Maks ${fmtDur(maxMs)}`;
+        msPreview.textContent = `Simulasi: Rp${minMs.toLocaleString('id-ID')} = ${fmtDurationLabel(durMin)} • Rp10.000 = ${fmtDurationLabel(dur10k)} • Maks ${fmtDurationLabel(maxMs)}`;
     }
     const musicPriceVal = Math.max(1000, Number(document.getElementById('setMusicPrice')?.value || 20000));
     const musicMaxVal = Math.max(30, Number(document.getElementById('setMusicMaxDuration')?.value || 360));
     const musPreview = document.getElementById('musicCalcPreview');
     if (musPreview) {
-        musPreview.textContent = `Simulasi: 1 lagu YouTube = Rp${musicPriceVal.toLocaleString('id-ID')} (diputar full maks ${fmtDur(musicMaxVal)})`;
+        musPreview.textContent = `Simulasi: 1 lagu YouTube = Rp${musicPriceVal.toLocaleString('id-ID')} (diputar full maks ${fmtDurationLabel(musicMaxVal)})`;
     }
 }
 

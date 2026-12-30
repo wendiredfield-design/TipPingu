@@ -32,7 +32,7 @@
                 <button type="button" id="tabRegisterBtn" role="tab" aria-selected="false" class="sk-btn sk-btn-ghost px-3 py-2 text-sm">Daftar</button>
             </div>
 
-            <form id="loginForm" class="space-y-4">
+            <form id="loginForm" method="post" class="space-y-4">
                 <x-input id="loginEmail" name="email" type="email" label="Email" placeholder="nama@domain.com" autocomplete="email" required />
                 <div>
                     <x-input id="loginPassword" name="password" type="password" label="Password" placeholder="Masukkan password" autocomplete="current-password" required />
@@ -46,7 +46,7 @@
                 <x-button type="submit" class="w-full">Masuk ke Dashboard</x-button>
             </form>
 
-            <form id="registerForm" hidden class="space-y-3.5">
+            <form id="registerForm" method="post" hidden class="space-y-3.5">
                 <x-input id="regName" name="name" type="text" label="Nama Tampilan" minlength="2" maxlength="60" placeholder="Nama kreator kamu" required />
                 <x-input id="regUsername" name="username" type="text" label="Username (URL donasi)" minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" placeholder="huruf, angka, underscore" hint="Akan dipakai sebagai URL /u/username" required />
                 <x-input id="regEmail" name="email" type="email" label="Email" placeholder="nama@domain.com" autocomplete="email" required />
