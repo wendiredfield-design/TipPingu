@@ -1132,6 +1132,9 @@
                 if (err instanceof TypeError) {
                     errorMessage = 'Kesalahan koneksi ke server. Periksa jaringan sebelum mencoba lagi.';
                     toastKey = 'connection-error';
+                } else if (err.status === 409) {
+                    errorMessage = err.message || 'Transaksi sebelumnya masih diproses atau sudah tercatat. Periksa status pembayaran atau mulai donasi baru.';
+                    toastKey = 'checkout-failed';
                 } else if (err.status === 419) {
                     errorMessage = 'Sesi donasi kedaluwarsa. Muat ulang halaman lalu selesaikan CAPTCHA kembali.';
                 } else if (err.status === 422) {

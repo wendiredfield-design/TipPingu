@@ -363,3 +363,19 @@ test('submit berhasil menjalankan alur pembayaran dan tidak mereset CAPTCHA', as
     assert.match(h.historyCalls[0][2], /order=TIP-OK-123/);
     assert.match(h.getEl('toast').textContent, /Transaksi dibuat/i);
 });
+
+test('server mengembalikan konflik 409 menampilkan pesan spesifik dan tidak mereset CAPTCHA', async () => {
+    const h = createHarness({
+        fetchImpl: async () =>
+            makeResponse(409, {
+                message: 'Transaksi sebelumnya sudah tercatat di Midtrans.',
+            }, '55555555-5555-4555-8555-555555555555'),
+    });
+
+    await h.submit();
+
+    assert.equal(h.fetchCalls.length, 1);
+    assert.equal(h.resetCalls.length, 0);
+    assert.match(h.getEl('toast').textContent, /Transaksi sebelumnya sudah tercatat/i);
+    assert.match(h.getEl('toast').textContent, /55555555-5555-4555-8555-555555555555/);
+});

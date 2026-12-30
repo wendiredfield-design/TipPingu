@@ -175,4 +175,20 @@ class PaymentStatusTest extends TestCase
         $this->get('/donasi/'.$this->donation->order_id.'?order_id=x&transaction_status=settlement')
             ->assertRedirect('/u/demo?order='.$this->donation->order_id);
     }
+
+    public function test_midtrans_http_200_with_body_status_code_404_is_treated_as_not_found(): void
+    {
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'status_code' => '404',
+                'status_message' => "Transaction doesn't exist.",
+            ], 200),
+        ]);
+
+        $status = app(\App\Services\Payment\PaymentGateway::class)->status($this->donation->order_id);
+
+        $this->assertTrue($status['not_found'] ?? false);
+        $this->assertSame('404', $status['status_code']);
+        $this->assertSame('not_found', $status['transaction_status']);
+    }
 }

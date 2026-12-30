@@ -208,7 +208,17 @@ class MidtransService implements PaymentGateway
             return ['status_code' => '404', 'transaction_status' => 'not_found', 'not_found' => true];
         }
 
-        return $response->throw()->json();
+        $data = $response->throw()->json();
+        if (is_array($data) && (string) ($data['status_code'] ?? '') === '404') {
+            return [
+                ...$data,
+                'status_code' => '404',
+                'transaction_status' => is_string($data['transaction_status'] ?? null) ? $data['transaction_status'] : 'not_found',
+                'not_found' => true,
+            ];
+        }
+
+        return is_array($data) ? $data : [];
     }
 
     public function verify(array $p): bool
