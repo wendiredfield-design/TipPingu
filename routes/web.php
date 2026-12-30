@@ -47,6 +47,10 @@ Route::get('overlay/{token}/mediashare', [OverlayController::class, 'showMediash
     ->middleware('throttle:60,1,overlay_page')
     ->name('overlay.mediashare')
     ->where('token', '[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}');
+Route::get('overlay/{token}/music', [OverlayController::class, 'showMusic'])
+    ->middleware('throttle:60,1,overlay_page')
+    ->name('overlay.music')
+    ->where('token', '[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}');
 Route::view('panduan-overlay', 'overlay-guide')->name('overlay.guide');
 
 // Protected media streaming (valid signed URL or authorized session)

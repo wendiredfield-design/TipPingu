@@ -36,8 +36,8 @@ class StoreDonationRequest extends FormRequest
             'payment_method' => ['required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
             'card_token' => ['required_if:payment_method,credit_card', 'nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
-            'media_type' => ['nullable', 'in:text,video_link,voice_note,audio'],
-            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link'],
+            'media_type' => ['nullable', 'in:text,video_link,music,voice_note,audio'],
+            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music'],
             'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
             // CAPTCHA is validated in after() so a spent token is not consumed when other fields fail.
@@ -62,6 +62,17 @@ class StoreDonationRequest extends FormRequest
             $rule->validate('cf-turnstile-response', $this->input('cf-turnstile-response'), function (string $message) use ($validator): void {
                 $validator->errors()->add('cf-turnstile-response', $message);
             });
+        });
+
+        $validator->after(function (Validator $validator): void {
+            if ($this->input('media_type') !== 'music') {
+                return;
+            }
+            $creator = Creator::where('username', $this->string('username')->value())->first();
+            $musicPrice = (int) ($creator?->music_price ?? 20000);
+            if ((int) $this->input('amount') < $musicPrice) {
+                $validator->errors()->add('amount', 'Minimal donasi untuk 1 request musik adalah Rp'.number_format($musicPrice, 0, ',', '.').'.');
+            }
         });
     }
 

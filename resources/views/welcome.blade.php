@@ -245,44 +245,49 @@
                     </div>
 
                     <!-- Highlight Feature Chips -->
-                    <div class="mt-7 flex flex-wrap items-center gap-2 rounded-2xl border border-sk-border/80 bg-[#111114]/90 px-3.5 py-3 sm:mt-8 sm:px-4">
+                    <div class="mt-7 flex flex-wrap items-center gap-2 rounded-2xl border border-sk-border/80 bg-[#111114]/90 px-3.5 py-3 shadow-lg shadow-black/40 backdrop-blur-sm sm:mt-8 sm:px-4">
                         <span class="mr-1 text-[11px] font-semibold tracking-wider text-sk-muted uppercase">Fitur:</span>
                         <span class="rounded-full border border-sk-red-bright/40 bg-sk-red/18 px-2.5 py-1 text-xs font-medium text-[#FF8A93]">Midtrans</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Voice Note</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Lagu YouTube</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">2 Overlay Terpisah</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Teks Alert</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Mediashare</span>
+                        <span class="rounded-full border border-sk-red-bright/35 bg-sk-red/12 px-2.5 py-1 text-xs font-medium text-[#FF8A93]">Musik YT 20K</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">3 Overlay Terpisah</span>
+                    </div>
+
+                    <!-- Mini Animated Feature Strip -->
+                    <div class="mt-5 grid grid-cols-3 gap-2.5 sm:max-w-lg">
+                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
+                            <p class="text-base font-extrabold text-[#FF8A93] sm:text-lg">3</p>
+                            <p class="text-[10px] font-medium text-sk-secondary">Overlay Terpisah</p>
+                        </div>
+                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
+                            <p class="text-base font-extrabold text-emerald-400 sm:text-lg">Instan</p>
+                            <p class="text-[10px] font-medium text-sk-secondary">Auto Payout</p>
+                        </div>
+                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
+                            <p class="text-base font-extrabold text-[#FDE047] sm:text-lg">YouTube</p>
+                            <p class="text-[10px] font-medium text-sk-secondary">Search Musik</p>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Right Column: Grounded Platform Overview (tanpa simulasi) -->
-                <div class="lg:col-span-6">
-                    <div class="sk-card-elevated space-y-4 rounded-2xl p-5 sm:p-7">
-                        <div class="flex items-center justify-between gap-3 border-b border-sk-border pb-4">
-                            <div>
-                                <p class="text-xs font-semibold tracking-wider text-[#FF8A93] uppercase">Tentang TipPingu</p>
-                                <h2 class="mt-1 text-lg font-bold text-sk-text sm:text-xl">Apa yang ada di dalam platform?</h2>
-                            </div>
-                            <span class="shrink-0 rounded-full border border-sk-red-bright/40 bg-sk-red/15 px-2.5 py-1 text-[11px] font-semibold text-[#FF8A93]">Live</span>
-                        </div>
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
-                                <p class="text-xs font-semibold text-sk-text">Halaman Donasi Unik</p>
-                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Setiap kreator mendapat link <span class="font-mono text-sk-text">/u/username</span> untuk menerima dukungan langsung via Midtrans.</p>
-                            </div>
-                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
-                                <p class="text-xs font-semibold text-sk-text">2 Link Overlay Terpisah</p>
-                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">URL donasi teks (<span class="font-mono text-sk-text">/overlay/{token}</span>) terpisah dari mediashare (<span class="font-mono text-sk-text">/mediashare</span>).</p>
-                            </div>
-                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
-                                <p class="text-xs font-semibold text-sk-text">Lagu &amp; Video YouTube</p>
-                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Pendukung cukup cari judul lagu YouTube atau rekam voice note tanpa perlu aplikasi tambahan.</p>
-                            </div>
-                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
-                                <p class="text-xs font-semibold text-sk-text">Ledger &amp; Payout Aman</p>
-                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Webhook SHA-512, pencatatan saldo append-only, dan pengajuan payout dengan reservasi atomik.</p>
-                            </div>
-                        </div>
-                    </div>
+                <!-- Right Column: Interactive Mobile App Mockup with Floating Cards & Glow -->
+                <div class="tp-hero-phone-float lg:col-span-6">
+                    <x-landing.hero-phone-mockup />
+                </div>
+            </div>
+
+            <!-- Animated Feature Marquee Strip -->
+            <div class="relative z-10 overflow-hidden border-t border-sk-border/60 bg-[#0C0C0F]/90 py-3">
+                <div class="tp-marquee flex w-max items-center gap-8 text-xs font-semibold tracking-wider text-sk-secondary uppercase">
+                    @foreach ([1, 2] as $loopCopy)
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-sk-red-bright"></span> Overlay Teks / Alert Terpisah</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Overlay Mediashare (Rp / Detik)</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-[#FDE047]"></span> Musik YouTube Langsung Search (Rp20K)</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-sk-red-bright"></span> Foto Profil Kreator Kustom</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Pencairan Otomatis Tanpa Tunggu Admin</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-[#FDE047]"></span> Pembayaran Midtrans SHA-512</span>
+                    @endforeach
                 </div>
             </div>
         </section>

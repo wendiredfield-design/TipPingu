@@ -53,6 +53,7 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::get('donations', 'donations')->middleware(CheckAbilities::class.':creator:read');
         Route::get('wallet', 'wallet')->middleware(CheckAbilities::class.':creator:read');
         Route::patch('profile', 'updateProfile')->middleware(CheckAbilities::class.':creator:read');
+        Route::post('profile/avatar', 'updateAvatar')->middleware([CheckAbilities::class.':creator:read', 'throttle:10,1,avatar_upload']);
         Route::patch('settings', 'updateSettings')->middleware(CheckAbilities::class.':creator:read');
         Route::patch('password', 'updatePassword')->middleware([CheckAbilities::class.':creator:read', 'throttle:5,1,password_change']);
         Route::get('payouts', 'payouts')->middleware(CheckAbilities::class.':creator:payout');

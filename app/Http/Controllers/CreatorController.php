@@ -34,15 +34,21 @@ class CreatorController
             'email' => is_string($request->input('email')) ? strtolower(trim($request->input('email'))) : $request->input('email'),
         ]);
 
+        $allowedBanks = implode(',', array_keys(config('donation.banks', [])));
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:60'],
             'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9_]+$/', 'unique:creators,username'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+            'bank_code' => ['nullable', 'string', "in:{$allowedBanks}"],
+            'account_number' => ['nullable', 'required_with:bank_code', 'string', 'regex:/^\d{8,20}$/'],
+            'account_holder' => ['nullable', 'required_with:bank_code', 'string', 'min:3', 'max:100'],
             'cf-turnstile-response' => [new TurnstileRule($request->ip(), 'register')],
         ]);
 
-        [$user, $creator] = DB::transaction(function () use ($data): array {
+        $hasPayoutAccount = ! empty($data['bank_code']) && ! empty($data['account_number']);
+
+        [$user, $creator] = DB::transaction(function () use ($data, $hasPayoutAccount): array {
             $user = User::create([
                 'name' => trim($data['name']),
                 'email' => $data['email'],
@@ -52,6 +58,10 @@ class CreatorController
             $creator = $user->creator()->create([
                 'username' => $data['username'],
                 'display_name' => trim($data['name']),
+                'default_bank_code' => $hasPayoutAccount ? strtolower(trim((string) $data['bank_code'])) : null,
+                'default_account_number' => $hasPayoutAccount ? preg_replace('/\D+/', '', (string) $data['account_number']) : null,
+                'default_account_holder' => $hasPayoutAccount ? trim(strip_tags((string) ($data['account_holder'] ?? $data['name']))) : null,
+                'auto_payout_enabled' => $hasPayoutAccount,
             ]);
 
             return [$user, $creator->fresh()];
@@ -160,6 +170,8 @@ class CreatorController
 
         return response()->json($page->toArray() + [
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+            'overlay_mediashare_url' => url("/overlay/{$creator->overlay_token}/mediashare"),
+            'overlay_music_url' => url("/overlay/{$creator->overlay_token}/music"),
             'donate_url' => url("/u/{$creator->username}"),
             'creator' => $this->formatCreator($creator),
             'summary' => [
@@ -226,8 +238,12 @@ class CreatorController
             return response()->json(['message' => $e->getMessage()], 409);
         }
 
+        $isAuto = $payout->status->value === 'paid';
+
         return response()->json([
-            'message' => 'Pengajuan payout berhasil dibuat.',
+            'message' => $isAuto
+                ? 'Penarikan otomatis berhasil diproses tanpa menunggu konfirmasi admin.'
+                : 'Pengajuan payout berhasil dibuat.',
             'payout' => $payout,
         ], 201);
     }
@@ -256,6 +272,8 @@ class CreatorController
         return response()->json([
             'settings' => $creator->overlaySettings(),
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+            'overlay_mediashare_url' => url("/overlay/{$creator->overlay_token}/mediashare"),
+            'overlay_music_url' => url("/overlay/{$creator->overlay_token}/music"),
         ])->header('Cache-Control', 'no-store, private');
     }
 
@@ -339,6 +357,8 @@ class CreatorController
 
         return response()->json([
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+            'overlay_mediashare_url' => url("/overlay/{$creator->overlay_token}/mediashare"),
+            'overlay_music_url' => url("/overlay/{$creator->overlay_token}/music"),
         ])->header('Cache-Control', 'no-store, private');
     }
 
@@ -375,25 +395,82 @@ class CreatorController
         ]);
     }
 
+    public function updateAvatar(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+
+        $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        $oldPath = $creator->avatar_path;
+        $newPath = $request->file('avatar')->store('avatars', 'public');
+
+        $creator->update(['avatar_path' => $newPath]);
+
+        if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath) {
+            try {
+                $disk->delete($oldPath);
+            } catch (\Throwable) {
+                // Ignore cleanup failure
+            }
+        }
+
+        return response()->json([
+            'message' => 'Foto profil berhasil diperbarui.',
+            'avatar_url' => $creator->fresh()->avatar_url,
+            'creator' => $this->formatCreator($creator->fresh()),
+        ]);
+    }
+
     public function updateSettings(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);
         $minGlobal = (int) config('donation.min_amount_global', 1000);
         $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+        $allowedBanks = implode(',', array_keys(config('donation.banks', [])));
 
         $data = $request->validate([
             'min_amount' => ['required', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'mediashare_rate_per_second' => ['sometimes', 'integer', 'min:10', 'max:100000'],
+            'music_price' => ['sometimes', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
             'max_message_length' => ['required', 'integer', 'min:20', 'max:500'],
             'tts_enabled' => ['required', 'boolean'],
             'fee_bearer' => ['required', 'in:creator,donor'],
+            'default_bank_code' => ['sometimes', 'nullable', 'string', "in:{$allowedBanks}"],
+            'default_account_number' => ['sometimes', 'nullable', 'string', 'regex:/^\d{8,20}$/'],
+            'default_account_holder' => ['sometimes', 'nullable', 'string', 'min:3', 'max:100'],
+            'auto_payout_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        $creator->update([
+        $update = [
             'min_amount' => $data['min_amount'],
             'max_message_length' => $data['max_message_length'],
             'tts_enabled' => (bool) $data['tts_enabled'],
             'fee_bearer' => $data['fee_bearer'],
-        ]);
+        ];
+
+        if (array_key_exists('mediashare_rate_per_second', $data)) {
+            $update['mediashare_rate_per_second'] = (int) $data['mediashare_rate_per_second'];
+        }
+        if (array_key_exists('music_price', $data)) {
+            $update['music_price'] = (int) $data['music_price'];
+        }
+        if (array_key_exists('default_bank_code', $data)) {
+            $update['default_bank_code'] = $data['default_bank_code'] ?: null;
+        }
+        if (array_key_exists('default_account_number', $data)) {
+            $update['default_account_number'] = $data['default_account_number'] ?: null;
+        }
+        if (array_key_exists('default_account_holder', $data)) {
+            $update['default_account_holder'] = $data['default_account_holder'] ? trim(strip_tags((string) $data['default_account_holder'])) : null;
+        }
+        if (array_key_exists('auto_payout_enabled', $data)) {
+            $update['auto_payout_enabled'] = (bool) $data['auto_payout_enabled'];
+        }
+
+        $creator->update($update);
 
         return response()->json([
             'message' => 'Pengaturan halaman donasi berhasil disimpan.',
@@ -458,12 +535,21 @@ class CreatorController
             'id' => $creator->id,
             'username' => $creator->username,
             'display_name' => $creator->display_name,
+            'avatar_url' => $creator->avatar_url,
             'min_amount' => (int) $creator->min_amount,
+            'mediashare_rate_per_second' => (int) ($creator->mediashare_rate_per_second ?? 100),
+            'music_price' => (int) ($creator->music_price ?? 20000),
             'max_message_length' => (int) $creator->max_message_length,
             'tts_enabled' => (bool) $creator->tts_enabled,
             'fee_bearer' => $creator->fee_bearer?->value ?? 'creator',
+            'default_bank_code' => $creator->default_bank_code,
+            'default_account_number' => $creator->default_account_number,
+            'default_account_holder' => $creator->default_account_holder,
+            'auto_payout_enabled' => (bool) ($creator->auto_payout_enabled ?? true),
             'donate_url' => url("/u/{$creator->username}"),
             'overlay_url' => url("/overlay/{$creator->overlay_token}"),
+            'overlay_mediashare_url' => url("/overlay/{$creator->overlay_token}/mediashare"),
+            'overlay_music_url' => url("/overlay/{$creator->overlay_token}/music"),
         ];
     }
 }

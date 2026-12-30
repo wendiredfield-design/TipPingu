@@ -40,7 +40,7 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
 
         if ($d->mediaAsset) {
             $media = ['url' => $d->mediaAsset->signedUrl(30)];
-        } elseif ($mediaType === 'video_link' && is_string($d->video_url) && $d->video_url !== '') {
+        } elseif (in_array($mediaType, ['video_link', 'music'], true) && is_string($d->video_url) && $d->video_url !== '') {
             $embedUrl = is_string($d->video_embed_url) && str_starts_with($d->video_embed_url, 'https://')
                 ? $d->video_embed_url
                 : null;

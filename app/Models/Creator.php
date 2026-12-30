@@ -13,7 +13,22 @@ use Illuminate\Support\Str;
 
 class Creator extends Model
 {
-    protected $fillable = ['user_id', 'username', 'display_name', 'min_amount', 'max_message_length', 'tts_enabled', 'fee_bearer'];
+    protected $fillable = [
+        'user_id',
+        'username',
+        'display_name',
+        'avatar_path',
+        'min_amount',
+        'mediashare_rate_per_second',
+        'music_price',
+        'max_message_length',
+        'tts_enabled',
+        'fee_bearer',
+        'default_bank_code',
+        'default_account_number',
+        'default_account_holder',
+        'auto_payout_enabled',
+    ];
 
     protected $hidden = ['overlay_token', 'overlay_token_hash', 'overlay_token_encrypted'];
 
@@ -48,9 +63,12 @@ class Creator extends Model
         return [
             'overlay_settings' => 'array',
             'min_amount' => 'decimal:2',
+            'mediashare_rate_per_second' => 'integer',
+            'music_price' => 'integer',
             'max_message_length' => 'integer',
             'tts_enabled' => 'boolean',
             'fee_bearer' => FeeBearer::class,
+            'auto_payout_enabled' => 'boolean',
         ];
     }
 
@@ -86,6 +104,15 @@ class Creator extends Model
         $stored = is_array($stored) ? array_intersect_key($stored, self::DEFAULT_OVERLAY_SETTINGS) : [];
 
         return array_replace(self::DEFAULT_OVERLAY_SETTINGS, $stored);
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        if (! is_string($this->avatar_path) || $this->avatar_path === '') {
+            return null;
+        }
+
+        return asset('storage/'.ltrim($this->avatar_path, '/'));
     }
 
     public function user(): BelongsTo

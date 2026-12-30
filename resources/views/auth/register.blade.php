@@ -30,6 +30,24 @@
                         <x-input id="reg_password" name="password" type="password" label="Password" minlength="8" placeholder="Minimal 8 karakter" autocomplete="new-password" hint="Minimal 8 karakter, kombinasi huruf dan angka" required />
                         <x-input id="reg_password_confirmation" name="password_confirmation" type="password" label="Konfirmasi Password" minlength="8" placeholder="Ulangi password" autocomplete="new-password" required />
 
+                        <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                            <div>
+                                <p class="text-xs font-semibold text-sk-text">Rekening Bank / E-Wallet Penarikan</p>
+                                <p class="mt-0.5 text-[11px] text-sk-muted">Dipakai untuk pencairan otomatis tanpa menunggu konfirmasi admin.</p>
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="reg_bank_code" class="block text-sm font-medium text-sk-secondary">Pilih Bank / E-Wallet</label>
+                                <select id="reg_bank_code" name="bank_code" required class="sk-input">
+                                    <option value="">— Pilih Bank atau E-Wallet —</option>
+                                    @foreach (config('donation.banks', []) as $code => $label)
+                                        <option value="{{ $code }}">{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <x-input id="reg_account_number" name="account_number" type="text" inputmode="numeric" label="Nomor Rekening / No. HP E-Wallet" minlength="8" maxlength="20" pattern="[0-9]{8,20}" placeholder="Contoh: 081234567890 atau 1234567890" required />
+                            <x-input id="reg_account_holder" name="account_holder" type="text" label="Nama Pemilik Rekening / Akun" minlength="3" maxlength="100" placeholder="Sesuai buku tabungan / akun e-wallet" required />
+                        </div>
+
                         <x-turnstile action="register" id="turnstile-register-page" />
 
                         <x-button id="registerSubmitBtn" type="submit" class="w-full">

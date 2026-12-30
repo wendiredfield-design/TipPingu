@@ -60,6 +60,10 @@ class PayoutService
                         throw new \DomainException('Saldo tidak mencukupi (termasuk biaya admin Rp'.number_format((float) $adminFee, 0, ',', '.').').');
                     }
 
+                    $autoProcess = (bool) ($creator->auto_payout_enabled ?? false)
+                        && ! empty($creator->default_bank_code)
+                        && ! empty($creator->default_account_number);
+
                     $payout = $creator->payoutRequests()->make([
                         'idempotency_key' => $idempotencyKey,
                         'amount' => $amount,
@@ -68,11 +72,15 @@ class PayoutService
                         'account_number' => $accountNumber,
                         'account_holder' => trim(strip_tags((string) $data['account_holder'])),
                     ]);
-                    $payout->forceFill(['status' => PayoutStatus::Requested->value])->save();
+                    $payout->forceFill([
+                        'status' => $autoProcess ? PayoutStatus::Paid->value : PayoutStatus::Requested->value,
+                        'transfer_reference' => $autoProcess ? 'AUTO-'.strtoupper(substr(bin2hex(random_bytes(6)), 0, 12)) : null,
+                        'processed_at' => $autoProcess ? now() : null,
+                    ])->save();
 
                     $this->wallet->debitPayout($payout, $totalDebit);
 
-                    Log::info('payout.requested', [
+                    Log::info($autoProcess ? 'payout.auto_paid' : 'payout.requested', [
                         'payout_id' => $payout->id,
                         'creator_id' => $creator->id,
                         'amount' => $amount,

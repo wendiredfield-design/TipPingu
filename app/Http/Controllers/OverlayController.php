@@ -24,7 +24,7 @@ class OverlayController
     public function show(Request $request, string $token, string $channel = 'alert'): Response
     {
         $creator = $this->creator($token);
-        $safeChannel = $channel === 'mediashare' ? 'mediashare' : 'alert';
+        $safeChannel = in_array($channel, ['alert', 'mediashare', 'music'], true) ? $channel : 'alert';
 
         return response()
             ->view('overlay', [
@@ -40,6 +40,11 @@ class OverlayController
     public function showMediashare(Request $request, string $token): Response
     {
         return $this->show($request, $token, 'mediashare');
+    }
+
+    public function showMusic(Request $request, string $token): Response
+    {
+        return $this->show($request, $token, 'music');
     }
 
     public function pending(Request $request, string $token): JsonResponse
@@ -67,6 +72,8 @@ class OverlayController
                             ->orWhere('media_type', 'text'));
                     } elseif ($channel === 'mediashare') {
                         $query->whereIn('media_type', ['video_link', 'voice_note', 'audio']);
+                    } elseif ($channel === 'music') {
+                        $query->where('media_type', 'music');
                     }
                 })
                 ->whereHas('donation.creator')

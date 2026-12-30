@@ -271,8 +271,10 @@ function setOverlayUrls(baseUrl) {
     const clean = String(baseUrl || '').replace(/\/+$/, '');
     const alertInput = document.getElementById('overlayUrl');
     const mediaInput = document.getElementById('overlayMediashareUrl');
+    const musicInput = document.getElementById('overlayMusicUrl');
     if (alertInput) alertInput.value = clean;
     if (mediaInput) mediaInput.value = clean ? `${clean}/mediashare` : '';
+    if (musicInput) musicInput.value = clean ? `${clean}/music` : '';
 }
 
 function refreshOverlayPreview() {
@@ -1117,7 +1119,21 @@ async function openAdminCsTicket(id) {
 function populateProfileForm() {
     if (!currentUser) return;
     const display = creatorInfo?.display_name || currentUser.name || '';
-    document.getElementById('profileAvatar').textContent = display.charAt(0).toUpperCase() || '?';
+    const avatarFallback = document.getElementById('profileAvatar');
+    const avatarImg = document.getElementById('profileAvatarImg');
+    const avatarUploadWrap = document.getElementById('profileAvatarUploadWrap');
+    if (avatarFallback) avatarFallback.textContent = display.charAt(0).toUpperCase() || '?';
+    if (avatarImg && avatarFallback) {
+        if (creatorInfo?.avatar_url) {
+            avatarImg.src = creatorInfo.avatar_url;
+            avatarImg.hidden = false;
+            avatarFallback.hidden = true;
+        } else {
+            avatarImg.hidden = true;
+            avatarFallback.hidden = false;
+        }
+    }
+    if (avatarUploadWrap) avatarUploadWrap.hidden = !hasCreator;
     document.getElementById('profileCardName').textContent = display;
     document.getElementById('profileCardEmail').textContent = currentUser.email || '-';
     const roleLabel = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Administrator') : (hasCreator ? 'Kreator' : 'User / Pendukung');
@@ -1147,9 +1163,29 @@ function populateSettingsForm() {
     if (noCard) noCard.hidden = isCreatorActive;
     if (!isCreatorActive) return;
     document.getElementById('setMinAmount').value = creatorInfo.min_amount;
+    const rateEl = document.getElementById('setMediashareRate');
+    if (rateEl) rateEl.value = creatorInfo.mediashare_rate_per_second ?? 100;
+    const musicEl = document.getElementById('setMusicPrice');
+    if (musicEl) musicEl.value = creatorInfo.music_price ?? 20000;
     document.getElementById('setMaxMsg').value = creatorInfo.max_message_length;
     document.getElementById('setFeeBearer').value = creatorInfo.fee_bearer || 'creator';
     document.getElementById('setTtsEnabled').checked = Boolean(creatorInfo.tts_enabled);
+    const bankEl = document.getElementById('setDefaultBank');
+    if (bankEl) bankEl.value = creatorInfo.default_bank_code || '';
+    const accEl = document.getElementById('setDefaultAccountNumber');
+    if (accEl) accEl.value = creatorInfo.default_account_number || '';
+    const holderEl = document.getElementById('setDefaultAccountHolder');
+    if (holderEl) holderEl.value = creatorInfo.default_account_holder || '';
+    const autoEl = document.getElementById('setAutoPayout');
+    if (autoEl) autoEl.checked = creatorInfo.auto_payout_enabled !== false;
+
+    // Pre-fill payout form from saved default bank/e-wallet if empty
+    const pBank = document.getElementById('bankCode');
+    const pAcc = document.getElementById('accountNumber');
+    const pHolder = document.getElementById('accountHolder');
+    if (pBank && !pBank.value && creatorInfo.default_bank_code) pBank.value = creatorInfo.default_bank_code;
+    if (pAcc && !pAcc.value && creatorInfo.default_account_number) pAcc.value = creatorInfo.default_account_number;
+    if (pHolder && !pHolder.value && creatorInfo.default_account_holder) pHolder.value = creatorInfo.default_account_holder;
 }
 
 // ==========================================
@@ -1370,6 +1406,13 @@ const copyMediashareBtn = document.getElementById('copyOverlayMediashareBtn');
 if (copyMediashareBtn) {
     copyMediashareBtn.onclick = async () => {
         try { await navigator.clipboard.writeText(document.getElementById('overlayMediashareUrl').value); notify('URL overlay mediashare disalin.', 'success'); }
+        catch (_) { notify('Gagal menyalin URL.', 'error'); }
+    };
+}
+const copyMusicBtn = document.getElementById('copyOverlayMusicBtn');
+if (copyMusicBtn) {
+    copyMusicBtn.onclick = async () => {
+        try { await navigator.clipboard.writeText(document.getElementById('overlayMusicUrl').value); notify('URL overlay musik YouTube disalin.', 'success'); }
         catch (_) { notify('Gagal menyalin URL.', 'error'); }
     };
 }
@@ -1612,6 +1655,41 @@ document.getElementById('profileForm').onsubmit = async (e) => {
     }
 };
 
+document.getElementById('profileAvatarInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const statusEl = document.getElementById('profileAvatarStatus');
+    if (file.size > 2 * 1024 * 1024) {
+        notify('Ukuran foto maksimal 2 MB.', 'error');
+        e.target.value = '';
+        return;
+    }
+    if (statusEl) statusEl.textContent = 'Mengunggah foto...';
+    try {
+        const fd = new FormData();
+        fd.append('avatar', file);
+        const res = await fetch('/api/creator/profile/avatar', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/json',
+            },
+            body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || 'Gagal mengunggah foto profil.');
+        if (data.creator) creatorInfo = data.creator;
+        populateProfileForm();
+        if (statusEl) statusEl.textContent = 'Foto profil berhasil diperbarui!';
+        notify(data.message || 'Foto profil diperbarui.', 'success');
+    } catch (err) {
+        if (statusEl) statusEl.textContent = 'Gagal mengunggah foto.';
+        notify(err.message || 'Gagal mengunggah foto.', 'error');
+    } finally {
+        e.target.value = '';
+    }
+});
+
 document.getElementById('settingsForm').onsubmit = async (e) => {
     e.preventDefault();
     const btn = document.getElementById('setSaveBtn');
@@ -1620,9 +1698,15 @@ document.getElementById('settingsForm').onsubmit = async (e) => {
     try {
         const payload = {
             min_amount: Number(document.getElementById('setMinAmount').value),
+            mediashare_rate_per_second: Number(document.getElementById('setMediashareRate')?.value || 100),
+            music_price: Number(document.getElementById('setMusicPrice')?.value || 20000),
             max_message_length: Number(document.getElementById('setMaxMsg').value),
             fee_bearer: document.getElementById('setFeeBearer').value,
             tts_enabled: document.getElementById('setTtsEnabled').checked,
+            default_bank_code: document.getElementById('setDefaultBank')?.value || null,
+            default_account_number: document.getElementById('setDefaultAccountNumber')?.value.replace(/\D+/g, '') || null,
+            default_account_holder: document.getElementById('setDefaultAccountHolder')?.value.trim() || null,
+            auto_payout_enabled: Boolean(document.getElementById('setAutoPayout')?.checked ?? true),
         };
         const res = await api('creator/settings', { method: 'PATCH', body: JSON.stringify(payload) });
         if (res.creator) creatorInfo = res.creator;

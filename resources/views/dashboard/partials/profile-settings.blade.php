@@ -13,7 +13,17 @@
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <!-- Summary Profile Card -->
         <section class="sk-card flex flex-col items-center p-6 text-center">
-            <div id="profileAvatar" class="sk-gradient-bg flex h-20 w-20 items-center justify-center rounded-2xl text-3xl font-bold text-sk-text">?</div>
+            <div class="relative">
+                <div id="profileAvatar" class="sk-gradient-bg flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl text-3xl font-bold text-sk-text ring-2 ring-sk-border">?</div>
+                <img id="profileAvatarImg" src="" alt="Foto profil" hidden class="h-24 w-24 rounded-2xl object-cover ring-2 ring-sk-red-bright/60">
+            </div>
+            <div id="profileAvatarUploadWrap" class="mt-3 flex flex-col items-center gap-1.5">
+                <label class="sk-btn sk-btn-secondary cursor-pointer px-3 py-1.5 text-xs">
+                    Ganti Foto Profil
+                    <input id="profileAvatarInput" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only">
+                </label>
+                <p id="profileAvatarStatus" class="text-[11px] text-sk-muted">JPG, PNG, atau WEBP maks 2 MB</p>
+            </div>
             <h3 id="profileCardName" class="mt-4 text-lg font-bold text-sk-text">-</h3>
             <p id="profileCardEmail" class="text-sm text-sk-secondary">-</p>
             <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -106,7 +116,35 @@
 
             <form id="settingsForm" class="space-y-4">
                 <x-input id="setMinAmount" name="min_amount" type="number" inputmode="numeric" label="Minimal Donasi (Rp)" min="1000" max="10000000" hint="Antara Rp1.000 hingga Rp10.000.000" required />
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Tarif Mediashare (Rp / detik)" min="10" max="100000" value="100" hint="Contoh: 100 = Rp100 per detik video/audio" required />
+                    <x-input id="setMusicPrice" name="music_price" type="number" inputmode="numeric" label="Harga 1 Request Musik YouTube (Rp)" min="1000" max="10000000" value="20000" hint="Default Rp20.000 untuk 1 lagu YouTube" required />
+                </div>
                 <x-input id="setMaxMsg" name="max_message_length" type="number" inputmode="numeric" label="Panjang Maksimal Pesan (Karakter)" min="20" max="500" hint="Antara 20 hingga 500 karakter" required />
+
+                <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/60 p-4">
+                    <div>
+                        <p class="text-xs font-semibold text-sk-text">Rekening / E-Wallet Penarikan Otomatis</p>
+                        <p class="mt-0.5 text-[11px] text-sk-muted">Jika diisi dan diaktifkan, penarikan langsung diproses tanpa menunggu konfirmasi admin.</p>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div class="space-y-1.5">
+                            <label for="setDefaultBank" class="block text-xs font-medium text-sk-secondary">Bank / E-Wallet</label>
+                            <select id="setDefaultBank" name="default_bank_code" class="sk-input text-xs">
+                                <option value="">— Belum diatur —</option>
+                                @foreach (config('donation.banks', []) as $code => $label)
+                                    <option value="{{ $code }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <x-input id="setDefaultAccountNumber" name="default_account_number" type="text" inputmode="numeric" label="Nomor Rekening / E-Wallet" maxlength="20" placeholder="0812... / 1234..." />
+                    </div>
+                    <x-input id="setDefaultAccountHolder" name="default_account_holder" type="text" label="Nama Pemilik Rekening / Akun" maxlength="100" placeholder="Sesuai akun bank / e-wallet" />
+                    <label class="flex cursor-pointer items-center justify-between gap-3 pt-1">
+                        <span class="text-xs font-medium text-sk-secondary">Aktifkan Penarikan Otomatis (tanpa konfirmasi admin)</span>
+                        <input id="setAutoPayout" type="checkbox" class="h-4 w-4 accent-[#E32636]" checked>
+                    </label>
+                </div>
 
                 <div class="space-y-1.5">
                     <label for="setFeeBearer" class="block text-sm font-medium text-sk-secondary">Penanggung Biaya Payment Gateway (Midtrans / MDR)</label>

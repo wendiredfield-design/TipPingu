@@ -11,10 +11,10 @@
                 Overlay TipPingu adalah halaman web transparan. Tambahkan URL rahasia dari Dashboard hanya pada aplikasi yang menyediakan sumber browser atau URL web. Ketersediaan sumber tersebut tidak berarti setiap fitur overlay TipPingu telah diuji di semua versi aplikasi.
             </p>
             <ol class="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-sk-secondary">
-                <li>Di Dashboard, buka Streaming Overlay dan salin URL overlay. URL ini memberikan akses untuk menampilkan alert akun Anda.</li>
-                <li>Di aplikasi streaming, tambahkan sumber Browser / Web Page / Web Browser dan tempel URL tersebut. Pilih ukuran kanvas yang sama dengan resolusi siaran.</li>
+                <li>Di Dashboard, buka Streaming Overlay dan salin 3 URL terpisah sesuai kebutuhan: <strong>Alert Teks</strong> (<span class="font-mono text-sk-text">/overlay/{token}</span>), <strong>Mediashare</strong> (<span class="font-mono text-sk-text">/overlay/{token}/mediashare</span>), dan <strong>Musik YouTube</strong> (<span class="font-mono text-sk-text">/overlay/{token}/music</span>).</li>
+                <li>Di aplikasi streaming, tambahkan sumber Browser / Web Page / Web Browser terpisah untuk masing-masing URL agar posisi teks, video mediashare, dan musik YouTube bisa diatur bebas.</li>
                 <li>Kirim Test Alert dari Dashboard, lalu pastikan alert tampil dan audionya bekerja sebelum siaran.</li>
-                <li>Jangan membagikan URL overlay. Jika URL tersebar, gunakan Ganti Token; URL lama akan langsung berhenti berfungsi.</li>
+                <li>Jangan membagikan ketiga URL overlay. Jika URL tersebar, gunakan Ganti Token; seluruh URL lama akan langsung berhenti berfungsi.</li>
             </ol>
             <p class="rounded-xl border border-sk-pending/40 bg-sk-pending/10 p-3 text-xs leading-relaxed text-[#FDE047]">
                 URL overlay berfungsi seperti kata sandi tampilan. TipPingu tidak meminta stream key untuk pemasangan ini.

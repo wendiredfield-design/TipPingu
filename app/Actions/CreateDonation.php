@@ -96,12 +96,12 @@ class CreateDonation
             }
 
             $mediaType = (string) ($data['media_type'] ?? 'text');
-            if (! in_array($mediaType, ['text', 'video_link', 'voice_note', 'audio'], true)) {
+            if (! in_array($mediaType, ['text', 'video_link', 'music', 'voice_note', 'audio'], true)) {
                 $mediaType = 'text';
             }
 
             $videoInfo = null;
-            if ($mediaType === 'video_link' && ! empty($data['video_url'])) {
+            if (in_array($mediaType, ['video_link', 'music'], true) && ! empty($data['video_url'])) {
                 try {
                     $videoInfo = $this->videoLinks->parse((string) $data['video_url']);
                 } catch (\InvalidArgumentException $e) {

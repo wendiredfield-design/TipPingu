@@ -11,9 +11,13 @@
 
     <main class="mx-auto max-w-2xl px-4 py-8 sm:py-12">
         <header class="mb-7 text-center">
-            <div class="sk-gradient-bg mx-auto mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-sk-text ring-1 ring-white/15">
-                {{ mb_strtoupper(mb_substr($creator->display_name, 0, 1)) }}
-            </div>
+            @if ($creator->avatar_url)
+                <img src="{{ $creator->avatar_url }}" alt="{{ $creator->display_name }}" class="mx-auto mb-3.5 h-20 w-20 rounded-2xl object-cover ring-2 ring-sk-red-bright/50 shadow-lg shadow-sk-red/20">
+            @else
+                <div class="sk-gradient-bg mx-auto mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-sk-text ring-1 ring-white/15">
+                    {{ mb_strtoupper(mb_substr($creator->display_name, 0, 1)) }}
+                </div>
+            @endif
             <h1 class="text-2xl font-bold tracking-tight text-sk-text sm:text-3xl">Dukung {{ $creator->display_name }}</h1>
             <p class="mt-1.5 text-sm text-sk-secondary">@<span>{{ $creator->username }}</span> • Pilih metode pembayaran &amp; dukungan media</p>
         </header>
@@ -96,20 +100,24 @@
                 <div>
                     <label class="mb-2 block text-sm font-medium text-sk-secondary">Jenis Dukungan Media</label>
                     <input type="hidden" id="mediaTypeInput" name="media_type" value="text">
-                    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-sk-border bg-sk-bg p-1 sm:grid-cols-4" role="tablist" aria-label="Jenis media dukungan">
-                        <button type="button" role="tab" data-media-tab="text" aria-selected="true" class="media-tab sk-btn sk-btn-primary px-2.5 py-2 text-xs">
+                    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-sk-border bg-sk-bg p-1 sm:grid-cols-5" role="tablist" aria-label="Jenis media dukungan">
+                        <button type="button" role="tab" data-media-tab="text" aria-selected="true" class="media-tab sk-btn sk-btn-primary px-2 py-2 text-xs">
                             Teks
                         </button>
-                        <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
-                            Link Video
+                        <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                            Mediashare
                         </button>
-                        <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
+                        <button type="button" role="tab" data-media-tab="music" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                            Musik YT
+                        </button>
+                        <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
                             Voice Note
                         </button>
-                        <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2.5 py-2 text-xs">
-                            Audio / Musik
+                        <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                            Audio
                         </button>
                     </div>
+                    <p id="mediaPricingHint" hidden class="mt-2 rounded-lg border border-sk-red-bright/30 bg-sk-red/10 px-3 py-1.5 text-[11px] text-[#FFB3B8]"></p>
                 </div>
 
                 <!-- Text Message (always available as caption/message) -->
@@ -401,6 +409,25 @@
             toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (styles[type] || styles.error);
         }
 
+        const mediashareRatePerSecond = @json((int) ($creator->mediashare_rate_per_second ?? 100));
+        const musicPrice = @json((int) ($creator->music_price ?? 20000));
+        const mediaPricingHint = document.getElementById('mediaPricingHint');
+
+        function updateMediaPricingHint() {
+            if (!mediaPricingHint) return;
+            const currentAmount = Math.max(0, Number(amountInput?.value || 0));
+            if (activeMediaType === 'music') {
+                mediaPricingHint.hidden = false;
+                mediaPricingHint.textContent = `Request Musik YouTube: minimal Rp${musicPrice.toLocaleString('id-ID')} untuk 1 lagu. Ketik judul lagu di bawah untuk mencari langsung dari YouTube.`;
+            } else if (['video_link', 'voice_note', 'audio'].includes(activeMediaType)) {
+                const estSeconds = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
+                mediaPricingHint.hidden = false;
+                mediaPricingHint.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')} / detik • Perkiraan durasi untuk nominal ini: ~${estSeconds} detik.`;
+            } else {
+                mediaPricingHint.hidden = true;
+            }
+        }
+
         function setMediaType(type) {
             activeMediaType = type;
             mediaTypeInput.value = type;
@@ -408,13 +435,21 @@
             document.querySelectorAll('.media-tab').forEach((btn) => {
                 const active = btn.dataset.mediaTab === type;
                 btn.setAttribute('aria-selected', String(active));
-                btn.className = 'media-tab sk-btn px-2.5 py-2 text-xs ' + (active ? 'sk-btn-primary' : 'sk-btn-ghost');
+                btn.className = 'media-tab sk-btn px-2 py-2 text-xs ' + (active ? 'sk-btn-primary' : 'sk-btn-ghost');
             });
 
-            panelVideoLink.hidden = type !== 'video_link';
+            if (type === 'music' && Number(amountInput.value || 0) < musicPrice) {
+                amountInput.value = musicPrice;
+                updateFeePreview();
+            }
+
+            panelVideoLink.hidden = type !== 'video_link' && type !== 'music';
             panelVoiceNote.hidden = type !== 'voice_note';
             panelAudio.hidden = type !== 'audio';
+            updateMediaPricingHint();
         }
+
+        amountInput?.addEventListener('input', updateMediaPricingHint);
 
         function setPaymentMethod(method) {
             if (!Object.prototype.hasOwnProperty.call(paymentMethods, method)) return;

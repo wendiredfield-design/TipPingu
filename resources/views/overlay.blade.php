@@ -106,7 +106,15 @@
         <div id="accentBar"></div>
         <div id="brandRow">
             <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
-            <span>TipPingu Alert</span>
+            <span>
+                @if (($channel ?? 'alert') === 'music')
+                    TipPingu Musik
+                @elseif (($channel ?? 'alert') === 'mediashare')
+                    TipPingu Mediashare
+                @else
+                    TipPingu Alert
+                @endif
+            </span>
         </div>
         <div id="headline"></div>
         <div id="message"></div>
@@ -160,9 +168,11 @@ function add(alert) {
     if (!alert || alert.id == null) return;
     if (!alert.is_test) {
         const type = alert.media_type || 'text';
-        const isMedia = ['video_link', 'voice_note', 'audio'].includes(type);
-        if (overlayChannel === 'mediashare' && !isMedia) return;
-        if (overlayChannel === 'alert' && isMedia) return;
+        const isMusic = type === 'music';
+        const isMediashare = ['video_link', 'voice_note', 'audio'].includes(type);
+        if (overlayChannel === 'music' && !isMusic) return;
+        if (overlayChannel === 'mediashare' && !isMediashare) return;
+        if (overlayChannel === 'alert' && (isMediashare || isMusic)) return;
     }
     const now = Date.now();
     for (const [id, completedAt] of done) {
@@ -241,15 +251,15 @@ function next() {
         ? rawEmbed
         : '';
 
-    if (mediaType === 'video_link' && safeEmbedUrl) {
+    if ((mediaType === 'video_link' || mediaType === 'music') && safeEmbedUrl) {
         mediaTag.hidden = false;
-        mediaTag.textContent = 'Mediashare YouTube';
+        mediaTag.textContent = mediaType === 'music' ? 'Musik YouTube' : 'Mediashare YouTube';
         const sep = safeEmbedUrl.includes('?') ? '&' : '?';
         videoFrame.src = `${safeEmbedUrl}${sep}autoplay=1`;
         videoWrap.hidden = false;
-    } else if (mediaType === 'video_link') {
+    } else if (mediaType === 'video_link' || mediaType === 'music') {
         mediaTag.hidden = false;
-        mediaTag.textContent = 'Lampiran video';
+        mediaTag.textContent = mediaType === 'music' ? 'Request Musik' : 'Lampiran video';
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
     } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {

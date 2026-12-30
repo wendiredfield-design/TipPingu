@@ -46,6 +46,10 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
         $this->get("/overlay/{$token}/mediashare")
             ->assertOk()
             ->assertSee('const overlayChannel = "mediashare"', false);
+
+        $this->get("/overlay/{$token}/music")
+            ->assertOk()
+            ->assertSee('const overlayChannel = "music"', false);
     }
 
     public function test_pending_overlay_endpoint_filters_by_channel(): void
