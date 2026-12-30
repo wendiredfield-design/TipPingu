@@ -109,9 +109,12 @@
 
                     sessionStorage.setItem(TOKEN_KEY, data.token);
                     sessionStorage.setItem(CREATOR_FLAG_KEY, '1');
-                    window.location.href = @json(url('/dashboard'));
+                    window.tpNotify?.('Akun kreator berhasil dibuat! Email konfirmasi dikirim.', 'success');
+                    setTimeout(() => { window.location.href = @json(url('/dashboard')); }, 300);
                 } catch (err) {
-                    showError(err.message || 'Registrasi gagal. Silakan periksa kembali data Anda.');
+                    const errMsg = err.message || 'Registrasi gagal. Silakan periksa kembali data Anda.';
+                    showError(errMsg);
+                    window.tpNotify?.(errMsg, 'error');
                     if (window.turnstile) {
                         try { window.resetTurnstile('#turnstile-register-page'); } catch (_) {}
                     }

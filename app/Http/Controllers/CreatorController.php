@@ -69,6 +69,12 @@ class CreatorController
 
         $token = $this->issueToken($user);
 
+        try {
+            \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\WelcomeCreatorMail($creator));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('mail.welcome_failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
+
         return response()->json([
             'token' => $token,
             'expires_in_hours' => (int) config('donation.token_ttl_hours', 24),
@@ -236,6 +242,12 @@ class CreatorController
             return response()->json(['message' => $e->getMessage()], 422);
         } catch (\DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        try {
+            \Illuminate\Support\Facades\Mail::to($request->user()->email)->send(new \App\Mail\PayoutNotificationMail($payout));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('mail.payout_failed', ['payout_id' => $payout->id, 'error' => $e->getMessage()]);
         }
 
         $isAuto = $payout->status->value === 'paid';

@@ -357,7 +357,7 @@
     /* Tall, continuous portrait smartphone preview */
     .tp-phone-shell {
         width: 100%;
-        max-width: 312px;
+        max-width: 288px;
         flex-shrink: 0;
         margin-inline: auto;
     }
@@ -399,7 +399,7 @@
     .tp-phone-screen {
         border-radius: 2.2rem;
         overflow: hidden;
-        height: 680px;
+        height: 576px;
         background:
             radial-gradient(22rem 14rem at 50% 0%, rgba(181, 18, 27, 0.22), transparent 62%),
             linear-gradient(180deg, #101012 0%, #080808 100%);
@@ -408,17 +408,14 @@
 
     .tp-phone-scroll {
         scroll-behavior: smooth;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(227, 38, 54, 0.45) transparent;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
     }
 
     .tp-phone-scroll::-webkit-scrollbar {
-        width: 4px;
-    }
-
-    .tp-phone-scroll::-webkit-scrollbar-thumb {
-        background: rgba(227, 38, 54, 0.45);
-        border-radius: 9999px;
+        width: 0;
+        height: 0;
+        display: none;
     }
 
     .tp-phone-item {

@@ -106,9 +106,12 @@
 
                     sessionStorage.setItem(TOKEN_KEY, data.token);
                     sessionStorage.setItem(CREATOR_FLAG_KEY, data.creator ? '1' : '0');
-                    window.location.href = @json(url('/dashboard'));
+                    window.tpNotify?.('Login berhasil! Mengalihkan ke dashboard...', 'success');
+                    setTimeout(() => { window.location.href = @json(url('/dashboard')); }, 250);
                 } catch (err) {
-                    showError(err.message || 'Gagal masuk. Silakan coba lagi.');
+                    const errMsg = err.message || 'Gagal masuk. Silakan coba lagi.';
+                    showError(errMsg);
+                    window.tpNotify?.(errMsg, 'error');
                     if (window.turnstile) {
                         try { window.resetTurnstile('#turnstile-login-page'); } catch (_) {}
                     }

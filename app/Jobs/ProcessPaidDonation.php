@@ -189,6 +189,15 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
             DonationAlertDispatched::dispatch($donation);
             CreatorDonationUpdated::dispatch($donation);
             Log::info('donation.paid', ['order_id' => $this->orderId]);
+
+            try {
+                $creatorEmail = $donation->creator?->user?->email;
+                if (is_string($creatorEmail) && $creatorEmail !== '') {
+                    \Illuminate\Support\Facades\Mail::to($creatorEmail)->send(new \App\Mail\DonationReceivedMail($donation));
+                }
+            } catch (\Throwable $e) {
+                Log::warning('mail.donation_received_failed', ['order_id' => $this->orderId, 'error' => $e->getMessage()]);
+            }
         }, 3);
     }
 
