@@ -288,7 +288,11 @@ function next() {
         if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
-    const duration = Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
+    const rawPlayDuration = Number(alert.play_duration || 0);
+    const isLongMedia = mediaType === 'music' || mediaType === 'video_link' || mediaType === 'voice_note' || mediaType === 'audio';
+    const duration = (isLongMedia && rawPlayDuration >= 5)
+        ? Math.min(1800, rawPlayDuration) * 1000
+        : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
     alert.timers = [
         setTimeout(() => { waited = true; finish(); }, duration),
         setTimeout(() => current === alert && end(true), duration + 5000),

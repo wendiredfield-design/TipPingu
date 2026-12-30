@@ -115,11 +115,53 @@
             <p class="mb-4 text-xs text-sk-secondary">Atur batas nominal, panjang pesan, penanggung biaya Midtrans (QRIS/MDR), dan TTS overlay.</p>
 
             <form id="settingsForm" class="space-y-4">
-                <x-input id="setMinAmount" name="min_amount" type="number" inputmode="numeric" label="Minimal Donasi (Rp)" min="1000" max="10000000" hint="Antara Rp1.000 hingga Rp10.000.000" required />
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Tarif Mediashare (Rp / detik)" min="10" max="100000" value="100" hint="Contoh: 100 = Rp100 per detik video/audio" required />
-                    <x-input id="setMusicPrice" name="music_price" type="number" inputmode="numeric" label="Harga 1 Request Musik YouTube (Rp)" min="1000" max="10000000" value="20000" hint="Default Rp20.000 untuk 1 lagu YouTube" required />
+                <x-input id="setMinAmount" name="min_amount" type="number" inputmode="numeric" label="Minimal Donasi Teks (Rp)" min="1000" max="10000000" hint="Antara Rp1.000 hingga Rp10.000.000" required />
+
+                <!-- Pengaturan Mediashare (Video, Voice Note, Audio) -->
+                <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/60 p-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-semibold text-sk-text">Pengaturan Mediashare (Video / Audio / Voice Note)</p>
+                            <p class="mt-0.5 text-[11px] text-sk-muted">Atur tarif per 1 detik (perak), minimal nominal, dan durasi maksimal video.</p>
+                        </div>
+                        <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-sk-secondary">
+                            <input id="setMediashareEnabled" type="checkbox" class="h-4 w-4 accent-[#E32636]" checked>
+                            <span>Aktif</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Rp / 1 Detik" min="1" max="100000" value="56" hint="Boleh mulai Rp1/dtk" required />
+                        <x-input id="setMediashareMinAmount" name="mediashare_min_amount" type="number" inputmode="numeric" label="Minimal (Rp)" min="1000" max="10000000" value="10000" hint="Default Rp10.000" required />
+                        <x-input id="setMediashareMaxDuration" name="mediashare_max_duration_seconds" type="number" inputmode="numeric" label="Maks Durasi (detik)" min="10" max="1800" value="180" hint="180 dtk = 3 menit" required />
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="mr-1 text-[10px] font-semibold tracking-wider text-sk-muted uppercase">Preset cepat:</span>
+                        <button type="button" data-ms-preset="56:10000:180" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 3 mnt (56/dtk)</button>
+                        <button type="button" data-ms-preset="83:10000:180" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 2 mnt (83/dtk)</button>
+                        <button type="button" data-ms-preset="100:10000:300" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K = 100 dtk (100/dtk)</button>
+                    </div>
+                    <p id="mediashareCalcPreview" class="rounded-lg border border-sk-red-bright/25 bg-sk-red/10 px-3 py-1.5 text-[11px] text-[#FFB3B8]">Simulasi: Rp10.000 = 2 menit 58 detik (maks 3 menit 0 detik)</p>
                 </div>
+
+                <!-- Pengaturan Musik YouTube -->
+                <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/60 p-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-semibold text-sk-text">Pengaturan Musik YouTube (1 Lagu Full Durasi)</p>
+                            <p class="mt-0.5 text-[11px] text-sk-muted">Donatur langsung search lagu dari YouTube dan diputar full di overlay musik.</p>
+                        </div>
+                        <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-sk-secondary">
+                            <input id="setMusicEnabled" type="checkbox" class="h-4 w-4 accent-[#E32636]" checked>
+                            <span>Aktif</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <x-input id="setMusicPrice" name="music_price" type="number" inputmode="numeric" label="Harga 1 Musik Full Durasi (Rp)" min="1000" max="10000000" value="20000" hint="Default Rp20.000 per lagu" required />
+                        <x-input id="setMusicMaxDuration" name="music_max_duration_seconds" type="number" inputmode="numeric" label="Maks Durasi 1 Lagu (detik)" min="30" max="1200" value="360" hint="360 dtk = 6 mnt (maks 20 mnt)" required />
+                    </div>
+                    <p id="musicCalcPreview" class="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-300">Simulasi: 1 lagu YouTube = Rp20.000 (diputar full maks 6 menit 0 detik)</p>
+                </div>
+
                 <x-input id="setMaxMsg" name="max_message_length" type="number" inputmode="numeric" label="Panjang Maksimal Pesan (Karakter)" min="20" max="500" hint="Antara 20 hingga 500 karakter" required />
 
                 <div class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/60 p-4">

@@ -51,13 +51,25 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
             ];
         }
 
+        $amount = $requestedAmount > 0 ? $requestedAmount : (int) $d->gross_amount;
+        $creator = $d->creator;
+        $playDuration = null;
+        if ($mediaType === 'music') {
+            $playDuration = max(30, min(1200, (int) ($creator->music_max_duration_seconds ?? 360)));
+        } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio'], true)) {
+            $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
+            $maxDur = max(10, min(1800, (int) ($creator->mediashare_max_duration_seconds ?? 180)));
+            $playDuration = max(5, min($maxDur, (int) floor($amount / $rate)));
+        }
+
         return [
             'id' => $d->overlayQueue?->public_id,
             'name' => $d->donor_name,
-            'amount' => $requestedAmount > 0 ? $requestedAmount : (int) $d->gross_amount,
+            'amount' => $amount,
             'message' => (string) $d->message,
-            'tts' => $d->creator->tts_enabled,
+            'tts' => $creator->tts_enabled,
             'media_type' => $mediaType,
+            'play_duration' => $playDuration,
             'media' => $media,
         ];
     }

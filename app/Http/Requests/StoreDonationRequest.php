@@ -65,13 +65,35 @@ class StoreDonationRequest extends FormRequest
         });
 
         $validator->after(function (Validator $validator): void {
-            if ($this->input('media_type') !== 'music') {
+            $mediaType = (string) $this->input('media_type', 'text');
+            if ($mediaType === 'text') {
                 return;
             }
             $creator = Creator::where('username', $this->string('username')->value())->first();
-            $musicPrice = (int) ($creator?->music_price ?? 20000);
-            if ((int) $this->input('amount') < $musicPrice) {
-                $validator->errors()->add('amount', 'Minimal donasi untuk 1 request musik adalah Rp'.number_format($musicPrice, 0, ',', '.').'.');
+            if (! $creator) {
+                return;
+            }
+
+            if ($mediaType === 'music') {
+                if (! ($creator->music_enabled ?? true)) {
+                    $validator->errors()->add('media_type', 'Request musik YouTube sedang dinonaktifkan oleh kreator.');
+
+                    return;
+                }
+                $musicPrice = (int) ($creator->music_price ?? 20000);
+                if ((int) $this->input('amount') < $musicPrice) {
+                    $validator->errors()->add('amount', 'Minimal donasi untuk 1 request musik full durasi adalah Rp'.number_format($musicPrice, 0, ',', '.').'.');
+                }
+            } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio'], true)) {
+                if (! ($creator->mediashare_enabled ?? true)) {
+                    $validator->errors()->add('media_type', 'Mediashare sedang dinonaktifkan oleh kreator.');
+
+                    return;
+                }
+                $minMedia = (int) ($creator->mediashare_min_amount ?? 10000);
+                if ((int) $this->input('amount') < $minMedia) {
+                    $validator->errors()->add('amount', 'Minimal donasi untuk mediashare adalah Rp'.number_format($minMedia, 0, ',', '.').'.');
+                }
             }
         });
     }

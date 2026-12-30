@@ -104,18 +104,24 @@
                         <button type="button" role="tab" data-media-tab="text" aria-selected="true" class="media-tab sk-btn sk-btn-primary px-2 py-2 text-xs">
                             Teks
                         </button>
-                        <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                            Mediashare
-                        </button>
-                        <button type="button" role="tab" data-media-tab="music" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                            Musik YT
-                        </button>
-                        <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                            Voice Note
-                        </button>
-                        <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                            Audio
-                        </button>
+                        @if ($creator->mediashare_enabled ?? true)
+                            <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Mediashare
+                            </button>
+                        @endif
+                        @if ($creator->music_enabled ?? true)
+                            <button type="button" role="tab" data-media-tab="music" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Musik YT
+                            </button>
+                        @endif
+                        @if ($creator->mediashare_enabled ?? true)
+                            <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Voice Note
+                            </button>
+                            <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Audio
+                            </button>
+                        @endif
                     </div>
                     <p id="mediaPricingHint" hidden class="mt-2 rounded-lg border border-sk-red-bright/30 bg-sk-red/10 px-3 py-1.5 text-[11px] text-[#FFB3B8]"></p>
                 </div>
@@ -409,20 +415,33 @@
             toast.className = 'mb-5 rounded-xl border px-4 py-3 text-sm font-medium ' + (styles[type] || styles.error);
         }
 
-        const mediashareRatePerSecond = @json((int) ($creator->mediashare_rate_per_second ?? 100));
+        const mediashareRatePerSecond = @json((int) ($creator->mediashare_rate_per_second ?? 56));
+        const mediashareMinAmount = @json((int) ($creator->mediashare_min_amount ?? 10000));
+        const mediashareMaxDuration = @json((int) ($creator->mediashare_max_duration_seconds ?? 180));
         const musicPrice = @json((int) ($creator->music_price ?? 20000));
+        const musicMaxDuration = @json((int) ($creator->music_max_duration_seconds ?? 360));
         const mediaPricingHint = document.getElementById('mediaPricingHint');
+
+        function fmtMediaDur(seconds) {
+            const s = Math.max(0, Math.floor(Number(seconds || 0)));
+            const m = Math.floor(s / 60);
+            const rem = s % 60;
+            return m > 0 ? `${m} mnt ${rem} dtk` : `${rem} dtk`;
+        }
 
         function updateMediaPricingHint() {
             if (!mediaPricingHint) return;
             const currentAmount = Math.max(0, Number(amountInput?.value || 0));
             if (activeMediaType === 'music') {
                 mediaPricingHint.hidden = false;
-                mediaPricingHint.textContent = `Request Musik YouTube: minimal Rp${musicPrice.toLocaleString('id-ID')} untuk 1 lagu. Ketik judul lagu di bawah untuk mencari langsung dari YouTube.`;
+                const warn = currentAmount < musicPrice ? ` (kurang dari minimal!)` : '';
+                mediaPricingHint.textContent = `Request Musik YouTube Full Durasi: Rp${musicPrice.toLocaleString('id-ID')} / lagu (maks ${fmtMediaDur(musicMaxDuration)})${warn}. Ketik judul lagu di bawah untuk mencari langsung dari YouTube.`;
             } else if (['video_link', 'voice_note', 'audio'].includes(activeMediaType)) {
-                const estSeconds = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
+                const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
+                const cappedSec = Math.min(mediashareMaxDuration, rawSec);
+                const warn = currentAmount < mediashareMinAmount ? ` • Minimal mediashare Rp${mediashareMinAmount.toLocaleString('id-ID')}!` : '';
                 mediaPricingHint.hidden = false;
-                mediaPricingHint.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')} / detik • Perkiraan durasi untuk nominal ini: ~${estSeconds} detik.`;
+                mediaPricingHint.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')} / detik • Durasi kamu: ~${fmtMediaDur(cappedSec)} (maks ${fmtMediaDur(mediashareMaxDuration)})${warn}`;
             } else {
                 mediaPricingHint.hidden = true;
             }
@@ -440,6 +459,9 @@
 
             if (type === 'music' && Number(amountInput.value || 0) < musicPrice) {
                 amountInput.value = musicPrice;
+                updateFeePreview();
+            } else if (['video_link', 'voice_note', 'audio'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
+                amountInput.value = mediashareMinAmount;
                 updateFeePreview();
             }
 

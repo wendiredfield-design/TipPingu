@@ -433,8 +433,13 @@ class CreatorController
 
         $data = $request->validate([
             'min_amount' => ['required', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
-            'mediashare_rate_per_second' => ['sometimes', 'integer', 'min:10', 'max:100000'],
+            'mediashare_enabled' => ['sometimes', 'boolean'],
+            'mediashare_rate_per_second' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+            'mediashare_min_amount' => ['sometimes', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'mediashare_max_duration_seconds' => ['sometimes', 'integer', 'min:10', 'max:1800'],
+            'music_enabled' => ['sometimes', 'boolean'],
             'music_price' => ['sometimes', 'integer', "min:{$minGlobal}", "max:{$maxGlobal}"],
+            'music_max_duration_seconds' => ['sometimes', 'integer', 'min:30', 'max:1200'],
             'max_message_length' => ['required', 'integer', 'min:20', 'max:500'],
             'tts_enabled' => ['required', 'boolean'],
             'fee_bearer' => ['required', 'in:creator,donor'],
@@ -451,11 +456,26 @@ class CreatorController
             'fee_bearer' => $data['fee_bearer'],
         ];
 
+        if (array_key_exists('mediashare_enabled', $data)) {
+            $update['mediashare_enabled'] = (bool) $data['mediashare_enabled'];
+        }
         if (array_key_exists('mediashare_rate_per_second', $data)) {
             $update['mediashare_rate_per_second'] = (int) $data['mediashare_rate_per_second'];
         }
+        if (array_key_exists('mediashare_min_amount', $data)) {
+            $update['mediashare_min_amount'] = (int) $data['mediashare_min_amount'];
+        }
+        if (array_key_exists('mediashare_max_duration_seconds', $data)) {
+            $update['mediashare_max_duration_seconds'] = (int) $data['mediashare_max_duration_seconds'];
+        }
+        if (array_key_exists('music_enabled', $data)) {
+            $update['music_enabled'] = (bool) $data['music_enabled'];
+        }
         if (array_key_exists('music_price', $data)) {
             $update['music_price'] = (int) $data['music_price'];
+        }
+        if (array_key_exists('music_max_duration_seconds', $data)) {
+            $update['music_max_duration_seconds'] = (int) $data['music_max_duration_seconds'];
         }
         if (array_key_exists('default_bank_code', $data)) {
             $update['default_bank_code'] = $data['default_bank_code'] ?: null;
@@ -537,8 +557,13 @@ class CreatorController
             'display_name' => $creator->display_name,
             'avatar_url' => $creator->avatar_url,
             'min_amount' => (int) $creator->min_amount,
-            'mediashare_rate_per_second' => (int) ($creator->mediashare_rate_per_second ?? 100),
+            'mediashare_enabled' => (bool) ($creator->mediashare_enabled ?? true),
+            'mediashare_rate_per_second' => (int) ($creator->mediashare_rate_per_second ?? 56),
+            'mediashare_min_amount' => (int) ($creator->mediashare_min_amount ?? 10000),
+            'mediashare_max_duration_seconds' => (int) ($creator->mediashare_max_duration_seconds ?? 180),
+            'music_enabled' => (bool) ($creator->music_enabled ?? true),
             'music_price' => (int) ($creator->music_price ?? 20000),
+            'music_max_duration_seconds' => (int) ($creator->music_max_duration_seconds ?? 360),
             'max_message_length' => (int) $creator->max_message_length,
             'tts_enabled' => (bool) $creator->tts_enabled,
             'fee_bearer' => $creator->fee_bearer?->value ?? 'creator',
