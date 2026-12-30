@@ -21,41 +21,60 @@ class OverlayController
             ->header('Cache-Control', 'no-store, private');
     }
 
-    public function show(Request $request, string $token): Response
+    public function show(Request $request, string $token, string $channel = 'alert'): Response
     {
         $creator = $this->creator($token);
+        $safeChannel = $channel === 'mediashare' ? 'mediashare' : 'alert';
 
         return response()
             ->view('overlay', [
                 'creator' => $creator,
                 'settings' => $creator->overlaySettings(),
                 'preview' => $request->boolean('preview'),
+                'channel' => $safeChannel,
             ])
             ->header('Cache-Control', 'no-store, private')
             ->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function pending(string $token): JsonResponse
+    public function showMediashare(Request $request, string $token): Response
+    {
+        return $this->show($request, $token, 'mediashare');
+    }
+
+    public function pending(Request $request, string $token): JsonResponse
     {
         $creator = $this->creator($token);
         $settings = $creator->overlaySettings();
+        $channel = $request->query('channel');
         $items = collect();
 
         if ($settings['enabled']) {
-            $items = $creator->overlayQueues()
+            $queueQuery = $creator->overlayQueues()
                 ->whereIn('state', ['queued', 'playing'])
-                ->whereHas('donation', fn ($query) => $query
-                    ->where('status', 'paid')
-                    ->where(fn ($amountQuery) => $amountQuery
-                        ->where('requested_amount', '>=', $settings['minimum_amount'])
-                        ->orWhere(fn ($legacyAmountQuery) => $legacyAmountQuery
-                            ->where('requested_amount', '<=', 0)
-                            ->where('gross_amount', '>=', $settings['minimum_amount']))))
+                ->whereHas('donation', function ($query) use ($settings, $channel) {
+                    $query
+                        ->where('status', 'paid')
+                        ->where(fn ($amountQuery) => $amountQuery
+                            ->where('requested_amount', '>=', $settings['minimum_amount'])
+                            ->orWhere(fn ($legacyAmountQuery) => $legacyAmountQuery
+                                ->where('requested_amount', '<=', 0)
+                                ->where('gross_amount', '>=', $settings['minimum_amount'])));
+
+                    if ($channel === 'alert') {
+                        $query->where(fn ($mediaQuery) => $mediaQuery
+                            ->whereNull('media_type')
+                            ->orWhere('media_type', 'text'));
+                    } elseif ($channel === 'mediashare') {
+                        $query->whereIn('media_type', ['video_link', 'voice_note', 'audio']);
+                    }
+                })
                 ->whereHas('donation.creator')
                 ->with(['donation.creator', 'donation.mediaAsset', 'donation.overlayQueue'])
                 ->oldest('id')
-                ->limit(20)
-                ->get()
+                ->limit(20);
+
+            $items = $queueQuery->get()
                 ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
         }
 

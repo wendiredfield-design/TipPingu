@@ -35,6 +35,21 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
     {
         $d->loadMissing('mediaAsset', 'creator', 'overlayQueue');
         $requestedAmount = (int) $d->requested_amount;
+        $mediaType = $d->media_type ?: 'text';
+        $media = null;
+
+        if ($d->mediaAsset) {
+            $media = ['url' => $d->mediaAsset->signedUrl(30)];
+        } elseif ($mediaType === 'video_link' && is_string($d->video_url) && $d->video_url !== '') {
+            $embedUrl = is_string($d->video_embed_url) && str_starts_with($d->video_embed_url, 'https://')
+                ? $d->video_embed_url
+                : null;
+            $media = [
+                'url' => $d->video_url,
+                'embed_url' => $embedUrl,
+                'provider' => $d->video_provider,
+            ];
+        }
 
         return [
             'id' => $d->overlayQueue?->public_id,
@@ -42,8 +57,8 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
             'amount' => $requestedAmount > 0 ? $requestedAmount : (int) $d->gross_amount,
             'message' => (string) $d->message,
             'tts' => $d->creator->tts_enabled,
-            'media_type' => $d->media_type ?: 'text',
-            'media' => $d->mediaAsset ? ['url' => $d->mediaAsset->signedUrl(30)] : null,
+            'media_type' => $mediaType,
+            'media' => $media,
         ];
     }
 }

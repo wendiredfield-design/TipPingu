@@ -267,6 +267,14 @@ function fillOverlaySettingsForm(settings) {
     document.getElementById('overlayVolume').value = settings.volume;
 }
 
+function setOverlayUrls(baseUrl) {
+    const clean = String(baseUrl || '').replace(/\/+$/, '');
+    const alertInput = document.getElementById('overlayUrl');
+    const mediaInput = document.getElementById('overlayMediashareUrl');
+    if (alertInput) alertInput.value = clean;
+    if (mediaInput) mediaInput.value = clean ? `${clean}/mediashare` : '';
+}
+
 function refreshOverlayPreview() {
     const url = document.getElementById('overlayUrl').value;
     const preview = document.getElementById('overlayPreview');
@@ -283,7 +291,7 @@ async function loadOverlaySettings(force = false) {
     try {
         const data = await api('creator/overlay/settings');
         fillOverlaySettingsForm(data.settings);
-        document.getElementById('overlayUrl').value = data.overlay_url || creatorInfo?.overlay_url || '';
+        setOverlayUrls(data.overlay_url || creatorInfo?.overlay_url || '');
         overlaySettingsLoaded = true;
         refreshOverlayPreview();
     } catch (err) {
@@ -590,7 +598,7 @@ async function loadDonations(page = donationPage, opts = {}) {
             loadWallet(walletPage, { notifyError: false });
         }
 
-        document.getElementById('overlayUrl').value = data.overlay_url || document.getElementById('overlayUrl').value;
+        setOverlayUrls(data.overlay_url || document.getElementById('overlayUrl').value);
         if (data.summary?.balance !== undefined) {
             document.getElementById('statBalance').textContent = fmtRp(data.summary.balance);
             document.getElementById('walletBalanceSummary').textContent = fmtRp(data.summary.balance);
@@ -1355,9 +1363,16 @@ document.getElementById('copyDonateBtn').onclick = async () => {
     catch (_) { notify('Gagal menyalin URL.', 'error'); }
 };
 document.getElementById('copyOverlayBtn').onclick = async () => {
-    try { await navigator.clipboard.writeText(document.getElementById('overlayUrl').value); notify('URL overlay disalin.', 'success'); }
+    try { await navigator.clipboard.writeText(document.getElementById('overlayUrl').value); notify('URL overlay donasi teks disalin.', 'success'); }
     catch (_) { notify('Gagal menyalin URL.', 'error'); }
 };
+const copyMediashareBtn = document.getElementById('copyOverlayMediashareBtn');
+if (copyMediashareBtn) {
+    copyMediashareBtn.onclick = async () => {
+        try { await navigator.clipboard.writeText(document.getElementById('overlayMediashareUrl').value); notify('URL overlay mediashare disalin.', 'success'); }
+        catch (_) { notify('Gagal menyalin URL.', 'error'); }
+    };
+}
 document.getElementById('skipBtn').onclick = async () => {
     try { await api('creator/overlay/skip', { method: 'POST' }); notify('Perintah skip dikirim.', 'success'); }
     catch (err) { notify(err.message, 'error'); }
@@ -1372,7 +1387,7 @@ document.getElementById('regenBtn').onclick = async (e) => {
     regenArmed = false; clearTimeout(regenTimeout); btn.disabled = true;
     try {
         const d = await api('creator/overlay/regenerate-token', { method: 'POST' });
-        document.getElementById('overlayUrl').value = d.overlay_url || '';
+        setOverlayUrls(d.overlay_url || '');
         if (creatorInfo) creatorInfo.overlay_url = d.overlay_url || '';
         refreshOverlayPreview();
         checkOverlayHealth();

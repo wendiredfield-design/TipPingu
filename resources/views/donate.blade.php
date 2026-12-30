@@ -123,10 +123,23 @@
                               class="sk-input resize-none"></textarea>
                 </div>
 
-                <!-- Video Link Panel -->
+                <!-- Video Link / YouTube Song Search Panel -->
                 <div id="panelVideoLink" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
-                    <div>
-                        <label for="videoUrlInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Link Video (YouTube, Vimeo, TikTok, Twitch, dll.)</label>
+                    <div class="space-y-2">
+                        <label for="ytSearchInput" class="block text-xs font-medium text-sk-secondary">Cari Lagu / Video dari YouTube (ketik judul)</label>
+                        <div class="flex gap-2">
+                            <input id="ytSearchInput" type="search" maxlength="100"
+                                   placeholder="Contoh: Sheila on 7 Dan..."
+                                   class="sk-input flex-1 text-xs">
+                            <button type="button" id="ytSearchBtn" class="sk-btn sk-btn-secondary shrink-0 px-3.5 py-2 text-xs">
+                                Cari
+                            </button>
+                        </div>
+                        <p id="ytSearchStatus" class="text-[11px] text-sk-muted"></p>
+                        <div id="ytSearchResults" hidden class="max-h-60 space-y-2 overflow-y-auto rounded-lg border border-sk-border bg-sk-card p-2"></div>
+                    </div>
+                    <div class="border-t border-sk-border/70 pt-3">
+                        <label for="videoUrlInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Atau tempel link video langsung (YouTube, Vimeo, TikTok, Twitch, dll.)</label>
                         <input id="videoUrlInput" name="video_url" type="url" maxlength="500"
                                placeholder="https://www.youtube.com/watch?v=..."
                                class="sk-input text-xs">
@@ -1015,6 +1028,26 @@
             }
         }
 
+        const idempotencyFingerprintStorageKey = `${idempotencyStorageKey}:fp`;
+
+        function getDonationFingerprint() {
+            const donorName = String(document.getElementById('donor_name').value || '').trim();
+            const amount = String(Number(amountInput.value || 0));
+            const message = String(messageInput.value || '');
+            const videoUrl = activeMediaType === 'video_link' ? String(videoUrlInput.value || '').trim() : '';
+            const audioFile = activeMediaType === 'voice_note'
+                ? recordedFile
+                : (activeMediaType === 'audio' ? selectedAudioFile : null);
+            const audioSig = audioFile ? `${audioFile.name}:${audioFile.size ?? 0}:${audioFile.lastModified ?? 0}` : '';
+            return JSON.stringify([username, donorName, amount, activePaymentMethod, message, activeMediaType, videoUrl, audioSig]);
+        }
+
+        function clearIdempotencyKey() {
+            idempotencyKey = null;
+            sessionStorage.removeItem(idempotencyStorageKey);
+            sessionStorage.removeItem(idempotencyFingerprintStorageKey);
+        }
+
         newDonationBtn.addEventListener('click', () => {
             history.replaceState(null, '', location.pathname);
             formSection.hidden = false;
@@ -1030,8 +1063,7 @@
             clearVoiceNote();
             clearAudioUpload();
             parseVideoPreview('');
-            idempotencyKey = null;
-            sessionStorage.removeItem(idempotencyStorageKey);
+            clearIdempotencyKey();
             updateFeePreview();
             charCount.textContent = `0/${maxMessage}`;
             toast.hidden = true;
@@ -1048,8 +1080,13 @@
             submitBtn.disabled = true;
             submitBtn.textContent = 'Memproses pembayaran...';
 
-            idempotencyKey ??= makeIdempotencyKey();
-            sessionStorage.setItem(idempotencyStorageKey, idempotencyKey);
+            const currentFingerprint = getDonationFingerprint();
+            const storedFingerprint = sessionStorage.getItem(idempotencyFingerprintStorageKey);
+            if (!idempotencyKey || storedFingerprint !== currentFingerprint) {
+                idempotencyKey = makeIdempotencyKey();
+                sessionStorage.setItem(idempotencyStorageKey, idempotencyKey);
+                sessionStorage.setItem(idempotencyFingerprintStorageKey, currentFingerprint);
+            }
             let donationRequestDispatched = false;
 
             try {
@@ -1133,7 +1170,12 @@
                     errorMessage = 'Kesalahan koneksi ke server. Periksa jaringan sebelum mencoba lagi.';
                     toastKey = 'connection-error';
                 } else if (err.status === 409) {
-                    errorMessage = err.message || 'Transaksi sebelumnya masih diproses atau sudah tercatat. Periksa status pembayaran atau mulai donasi baru.';
+                    if (/sudah digunakan untuk transaksi lain/i.test(err.message || '')) {
+                        clearIdempotencyKey();
+                        errorMessage = 'Data donasi berbeda dari percobaan sebelumnya. Silakan klik Bayar kembali untuk membuat transaksi baru.';
+                    } else {
+                        errorMessage = err.message || 'Transaksi sebelumnya masih diproses atau sudah tercatat. Periksa status pembayaran atau mulai donasi baru.';
+                    }
                     toastKey = 'checkout-failed';
                 } else if (err.status === 419) {
                     errorMessage = 'Sesi donasi kedaluwarsa. Muat ulang halaman lalu selesaikan CAPTCHA kembali.';
@@ -1184,6 +1226,80 @@
 
         const returnedOrderId = new URLSearchParams(location.search).get('order');
         if (returnedOrderId) restorePayment(returnedOrderId);
+
+        // YouTube Song / Video Search by title
+        const ytSearchInput = document.getElementById('ytSearchInput');
+        const ytSearchBtn = document.getElementById('ytSearchBtn');
+        const ytSearchStatus = document.getElementById('ytSearchStatus');
+        const ytSearchResults = document.getElementById('ytSearchResults');
+
+        async function runYouTubeSearch() {
+            const q = String(ytSearchInput.value || '').trim();
+            if (q.length < 2) {
+                ytSearchStatus.textContent = 'Masukkan minimal 2 karakter judul lagu.';
+                ytSearchResults.hidden = true;
+                ytSearchResults.replaceChildren();
+                return;
+            }
+            ytSearchBtn.disabled = true;
+            ytSearchStatus.textContent = 'Mencari di YouTube...';
+            ytSearchResults.hidden = true;
+            ytSearchResults.replaceChildren();
+            try {
+                const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=6`, {
+                    headers: { Accept: 'application/json' },
+                });
+                const payload = await res.json().catch(() => ({}));
+                const items = Array.isArray(payload.items) ? payload.items : [];
+                if (items.length === 0) {
+                    ytSearchStatus.textContent = payload.message || 'Lagu atau video tidak ditemukan.';
+                    return;
+                }
+                ytSearchStatus.textContent = `Ditemukan ${items.length} hasil. Klik untuk memilih:`;
+                items.forEach((item) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'flex w-full items-center gap-3 rounded-lg border border-transparent bg-sk-bg/70 p-2 text-left transition hover:border-sk-red-bright/50';
+                    if (item.thumbnail) {
+                        const img = document.createElement('img');
+                        img.src = item.thumbnail;
+                        img.alt = '';
+                        img.className = 'h-12 w-20 shrink-0 rounded object-cover';
+                        btn.appendChild(img);
+                    }
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+                    const titleEl = document.createElement('p');
+                    titleEl.className = 'truncate text-xs font-semibold text-sk-text';
+                    titleEl.textContent = item.title || 'Tanpa judul';
+                    const chEl = document.createElement('p');
+                    chEl.className = 'truncate text-[11px] text-sk-muted';
+                    chEl.textContent = item.channel || 'YouTube';
+                    info.append(titleEl, chEl);
+                    btn.appendChild(info);
+                    btn.addEventListener('click', () => {
+                        videoUrlInput.value = item.url;
+                        parseVideoPreview(item.url);
+                        ytSearchStatus.textContent = `Dipilih: ${item.title}`;
+                        ytSearchResults.hidden = true;
+                    });
+                    ytSearchResults.appendChild(btn);
+                });
+                ytSearchResults.hidden = false;
+            } catch (_) {
+                ytSearchStatus.textContent = 'Pencarian YouTube gagal. Tempel link YouTube langsung di kolom bawah.';
+            } finally {
+                ytSearchBtn.disabled = false;
+            }
+        }
+
+        ytSearchBtn.addEventListener('click', runYouTubeSearch);
+        ytSearchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                runYouTubeSearch();
+            }
+        });
     })();
     </script>
     @endpush

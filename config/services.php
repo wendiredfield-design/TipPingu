@@ -44,4 +44,8 @@ return [
         'expected_hostnames' => env('TURNSTILE_EXPECTED_HOSTNAMES', ''),
     ],
 
+    'youtube' => [
+        'api_key' => env('YOUTUBE_API_KEY'),
+    ],
+
 ];

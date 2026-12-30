@@ -8,6 +8,7 @@ use App\Http\Controllers\DonationController;
 use App\Http\Controllers\OverlayController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\SupportController;
+use App\Http\Controllers\YouTubeSearchController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +21,7 @@ Route::get('/user', function (Request $request) {
 
 // Public donation endpoints (independent rate-limit buckets)
 Route::get('creators/{username}/estimate', [DonationController::class, 'estimate'])->middleware('throttle:60,1,estimate');
+Route::get('youtube/search', YouTubeSearchController::class)->middleware('throttle:30,1,youtube_search');
 Route::post('donations', [DonationController::class, 'store'])->middleware('throttle:10,1,donations');
 Route::get('donations/{orderId}', [DonationController::class, 'show'])->middleware('throttle:60,1,donation_status');
 

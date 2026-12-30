@@ -183,6 +183,7 @@ function createHarness({ fetchImpl, turnstileToken = 'valid-token', hasMidtrans3
         return fetchImpl(url, options);
     };
 
+    let uuidCounter = 0;
     const context = {
         document,
         window,
@@ -207,7 +208,7 @@ function createHarness({ fetchImpl, turnstileToken = 'valid-token', hasMidtrans3
         setInterval: () => 1,
         clearInterval: () => {},
         console,
-        crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
+        crypto: { randomUUID: () => `11111111-1111-4111-8111-${String(++uuidCounter).padStart(12, '0')}` },
         sessionStorage: {
             getItem: (k) => (storage.has(k) ? storage.get(k) : null),
             setItem: (k, v) => storage.set(k, String(v)),
@@ -378,4 +379,27 @@ test('server mengembalikan konflik 409 menampilkan pesan spesifik dan tidak mere
     assert.equal(h.resetCalls.length, 0);
     assert.match(h.getEl('toast').textContent, /Transaksi sebelumnya sudah tercatat/i);
     assert.match(h.getEl('toast').textContent, /55555555-5555-4555-8555-555555555555/);
+});
+
+test('perubahan nominal otomatis membuat Idempotency-Key baru sedangkan retry sama memakai key yang sama', async () => {
+    const h = createHarness({
+        fetchImpl: async () =>
+            makeResponse(502, {
+                message: 'Gateway timeout.',
+            }),
+    });
+
+    await h.submit();
+    const firstKey = h.fetchCalls[0].options.headers['Idempotency-Key'];
+
+    // Retry dengan data yang sama harus tetap memakai key yang sama
+    await h.submit();
+    const secondKey = h.fetchCalls[1].options.headers['Idempotency-Key'];
+    assert.equal(secondKey, firstKey);
+
+    // Ubah nominal: harus otomatis membuat Idempotency-Key baru
+    h.getEl('amount').value = '25000';
+    await h.submit();
+    const thirdKey = h.fetchCalls[2].options.headers['Idempotency-Key'];
+    assert.notEqual(thirdKey, firstKey);
 });

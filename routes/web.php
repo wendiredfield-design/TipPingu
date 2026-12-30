@@ -13,33 +13,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
 Route::get('/', function () {
-    $stats = [
-        'has_real_stats' => false,
-        'creators_count' => 0,
-        'paid_donations_count' => 0,
-        'total_donations_amount' => 0.0,
-    ];
-
-    try {
-        if (Schema::hasTable('creators') && Schema::hasTable('donations')) {
-            $creatorsCount = (int) Creator::query()->count();
-            $paidDonationsCount = (int) Donation::query()->where('status', 'paid')->count();
-            $totalAmount = (float) Donation::query()->where('status', 'paid')->sum('gross_amount');
-
-            if ($creatorsCount > 0 || $paidDonationsCount > 0) {
-                $stats = [
-                    'has_real_stats' => true,
-                    'creators_count' => $creatorsCount,
-                    'paid_donations_count' => $paidDonationsCount,
-                    'total_donations_amount' => $totalAmount,
-                ];
-            }
-        }
-    } catch (Throwable) {
-        // Leave stats unavailable when database is not yet reachable/migrated.
-    }
-
-    return view('welcome', ['stats' => $stats]);
+    return view('welcome');
 });
 
 // Authentication & Password Reset pages
@@ -68,6 +42,10 @@ Route::post('donations', [DonationController::class, 'store'])
 Route::get('overlay/{token}', [OverlayController::class, 'show'])
     ->middleware('throttle:60,1,overlay_page')
     ->name('overlay.show')
+    ->where('token', '[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}');
+Route::get('overlay/{token}/mediashare', [OverlayController::class, 'showMediashare'])
+    ->middleware('throttle:60,1,overlay_page')
+    ->name('overlay.mediashare')
     ->where('token', '[a-f0-9]{64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}');
 Route::view('panduan-overlay', 'overlay-guide')->name('overlay.guide');
 

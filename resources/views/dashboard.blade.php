@@ -475,20 +475,30 @@
                     </div>
                 </section>
 
-                <section class="sk-card space-y-3 p-5">
+                <section class="sk-card space-y-4 p-5">
                     <div>
-                        <h3 class="text-sm font-semibold text-sk-text">URL Overlay Browser Source</h3>
-                        <p class="mt-0.5 text-xs text-sk-secondary">Rahasiakan URL ini. Tambahkan sebagai Browser Source jika aplikasi streaming Anda mendukungnya; kompatibilitas tiap aplikasi belum diuji.</p>
+                        <h3 class="text-sm font-semibold text-sk-text">URL Overlay Browser Source (Terpisah)</h3>
+                        <p class="mt-0.5 text-xs text-sk-secondary">Rahasiakan kedua URL ini. Pasang sebagai Browser Source terpisah di OBS/aplikasi streaming agar posisi donasi teks dan mediashare bisa diatur masing-masing.</p>
                     </div>
-                    <div class="flex flex-wrap gap-2">
-                        <input id="overlayUrl" type="text" readonly class="sk-input min-w-0 flex-1 font-mono text-xs">
-                        <x-button id="copyOverlayBtn" variant="secondary" size="sm">Salin</x-button>
+                    <div class="space-y-1.5">
+                        <label for="overlayUrl" class="block text-xs font-medium text-sk-secondary">1. Overlay Donasi Teks / Alert</label>
+                        <div class="flex flex-wrap gap-2">
+                            <input id="overlayUrl" type="text" readonly class="sk-input min-w-0 flex-1 font-mono text-xs">
+                            <x-button id="copyOverlayBtn" variant="secondary" size="sm">Salin</x-button>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label for="overlayMediashareUrl" class="block text-xs font-medium text-sk-secondary">2. Overlay Mediashare (YouTube, Lagu, Audio &amp; Voice Note)</label>
+                        <div class="flex flex-wrap gap-2">
+                            <input id="overlayMediashareUrl" type="text" readonly class="sk-input min-w-0 flex-1 font-mono text-xs">
+                            <x-button id="copyOverlayMediashareBtn" variant="secondary" size="sm">Salin</x-button>
+                        </div>
                     </div>
                     <div class="flex flex-wrap gap-2 pt-1">
                         <x-button id="skipBtn" variant="secondary" size="sm">Skip Alert</x-button>
                         <x-button id="regenBtn" variant="danger" size="sm">Ganti Token</x-button>
                     </div>
-                    <p class="text-xs text-sk-muted">Mengganti token langsung menonaktifkan URL lama. Jangan bagikan URL overlay kepada siapa pun.</p>
+                    <p class="text-xs text-sk-muted">Mengganti token langsung menonaktifkan kedua URL lama. Jangan bagikan URL overlay kepada siapa pun.</p>
                 </section>
             </div>
 

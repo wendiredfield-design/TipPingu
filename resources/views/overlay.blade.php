@@ -111,6 +111,9 @@
         <div id="headline"></div>
         <div id="message"></div>
         <div id="mediaTag" hidden></div>
+        <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
+            <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
+        </div>
         <div id="testTag" hidden>TEST ALERT</div>
     </div>
 </main>
@@ -118,6 +121,7 @@
 <script type="module">
 let settings = @json($settings);
 const preview = @json($preview);
+const overlayChannel = @json($channel ?? 'alert');
 const token = @json($preview ? null : $creator->overlay_token);
 const api = token ? `/api/overlay/${encodeURIComponent(token)}` : null;
 const stage = document.getElementById('stage');
@@ -125,6 +129,8 @@ const box = document.getElementById('box');
 const headline = document.getElementById('headline');
 const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
+const videoWrap = document.getElementById('videoWrap');
+const videoFrame = document.getElementById('videoFrame');
 const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
 
@@ -152,6 +158,12 @@ function applySettings(nextSettings) {
 
 function add(alert) {
     if (!alert || alert.id == null) return;
+    if (!alert.is_test) {
+        const type = alert.media_type || 'text';
+        const isMedia = ['video_link', 'voice_note', 'audio'].includes(type);
+        if (overlayChannel === 'mediashare' && !isMedia) return;
+        if (overlayChannel === 'alert' && isMedia) return;
+    }
     const now = Date.now();
     for (const [id, completedAt] of done) {
         if (now - completedAt >= 30000) done.delete(id);
@@ -224,16 +236,33 @@ function next() {
     testTag.hidden = !alert.is_test;
 
     const mediaType = alert.media_type || 'text';
-    if (mediaType === 'video_link') {
+    const rawEmbed = typeof alert.media?.embed_url === 'string' ? alert.media.embed_url : '';
+    const safeEmbedUrl = rawEmbed.startsWith('https://www.youtube-nocookie.com/embed/') || rawEmbed.startsWith('https://player.vimeo.com/video/')
+        ? rawEmbed
+        : '';
+
+    if (mediaType === 'video_link' && safeEmbedUrl) {
+        mediaTag.hidden = false;
+        mediaTag.textContent = 'Mediashare YouTube';
+        const sep = safeEmbedUrl.includes('?') ? '&' : '?';
+        videoFrame.src = `${safeEmbedUrl}${sep}autoplay=1`;
+        videoWrap.hidden = false;
+    } else if (mediaType === 'video_link') {
         mediaTag.hidden = false;
         mediaTag.textContent = 'Lampiran video';
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
     } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
         mediaTag.hidden = false;
         mediaTag.textContent = mediaType === 'voice_note'
             ? 'Voice Note'
             : 'Audio';
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
     } else {
         mediaTag.hidden = true;
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
     }
 
     box.classList.add('on');
@@ -308,6 +337,10 @@ function end(played) {
     } catch (error) {
         console.warn('TipPingu overlay media could not be stopped.', error);
     }
+    try {
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
+    } catch (_) {}
     box.classList.remove('on');
     done.set(alert.id, Date.now());
     if (played && !alert.is_test) ack(alert.id, 'played');
@@ -323,7 +356,7 @@ function reportPollingFailure(error) {
 
 function sync() {
     if (!api) return;
-    fetch(`${api}/pending`, { headers: { Accept: 'application/json' } })
+    fetch(`${api}/pending?channel=${encodeURIComponent(overlayChannel)}`, { headers: { Accept: 'application/json' } })
         .then((r) => {
             if (!r.ok) throw new Error(`Overlay polling returned HTTP ${r.status}.`);
             return r.json();
