@@ -103,7 +103,7 @@ class CreatorController
 
         $user = User::where('email', $email)->first();
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            RateLimiter::hit($throttleKey, 60);
+            RateLimiter::hit($throttleKey, 10);
 
             abort(401, 'Email atau password salah.');
         }
