@@ -243,32 +243,6 @@
                             Lihat Fitur
                         </x-button>
                     </div>
-
-                    <!-- Highlight Feature Chips -->
-                    <div class="mt-7 flex flex-wrap items-center gap-2 rounded-2xl border border-sk-border/80 bg-[#111114]/90 px-3.5 py-3 shadow-lg shadow-black/40 backdrop-blur-sm sm:mt-8 sm:px-4">
-                        <span class="mr-1 text-[11px] font-semibold tracking-wider text-sk-muted uppercase">Fitur:</span>
-                        <span class="rounded-full border border-sk-red-bright/40 bg-sk-red/18 px-2.5 py-1 text-xs font-medium text-[#FF8A93]">Midtrans</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Teks Alert</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Mediashare</span>
-                        <span class="rounded-full border border-sk-red-bright/35 bg-sk-red/12 px-2.5 py-1 text-xs font-medium text-[#FF8A93]">Musik YT 20K</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">3 Overlay Terpisah</span>
-                    </div>
-
-                    <!-- Mini Animated Feature Strip -->
-                    <div class="mt-5 grid grid-cols-3 gap-2.5 sm:max-w-lg">
-                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
-                            <p class="text-base font-extrabold text-[#FF8A93] sm:text-lg">3</p>
-                            <p class="text-[10px] font-medium text-sk-secondary">Overlay Terpisah</p>
-                        </div>
-                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
-                            <p class="text-base font-extrabold text-emerald-400 sm:text-lg">Instan</p>
-                            <p class="text-[10px] font-medium text-sk-secondary">Auto Payout</p>
-                        </div>
-                        <div class="tp-stat-pill rounded-xl border border-sk-border/80 bg-[#121215]/90 p-3 text-center transition hover:-translate-y-0.5 hover:border-sk-red-bright/50">
-                            <p class="text-base font-extrabold text-[#FDE047] sm:text-lg">YouTube</p>
-                            <p class="text-[10px] font-medium text-sk-secondary">Search Musik</p>
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Right Column: Interactive Mobile App Mockup with Floating Cards & Glow -->
@@ -282,8 +256,8 @@
                 <div class="tp-marquee flex w-max items-center gap-8 text-xs font-semibold tracking-wider text-sk-secondary uppercase">
                     @foreach ([1, 2] as $loopCopy)
                         <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-sk-red-bright"></span> Overlay Teks / Alert Terpisah</span>
-                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Overlay Mediashare (Rp / Detik)</span>
-                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-[#FDE047]"></span> Musik YouTube Langsung Search (Rp20K)</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Overlay Mediashare Kustom</span>
+                        <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-[#FDE047]"></span> Musik YouTube Langsung Search</span>
                         <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-sk-red-bright"></span> Foto Profil Kreator Kustom</span>
                         <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Pencairan Otomatis Tanpa Tunggu Admin</span>
                         <span class="inline-flex items-center gap-2"><span class="h-1.5 w-1.5 rounded-full bg-[#FDE047]"></span> Pembayaran Midtrans SHA-512</span>
