@@ -11,6 +11,7 @@ use App\Jobs\ProcessPaidDonation;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\WebhookLog;
+use App\Services\DonationDiagnostics;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,9 +35,10 @@ class DonationController
         return response()->json(CreateDonation::estimateFee($creator, (int) $data['amount'], $data['payment_method'] ?? 'qris'));
     }
 
-    public function store(StoreDonationRequest $request, CreateDonation $action): JsonResponse
+    public function store(StoreDonationRequest $request, CreateDonation $action, DonationDiagnostics $diagnostics): JsonResponse
     {
         $idempotencyKey = $this->extractIdempotencyKey($request);
+        $diagnostics->record('donation.validation.passed');
         $audioFile = $request->hasFile('audio_file') ? $request->file('audio_file') : null;
         $d = $action->handle($request->validated(), $idempotencyKey, $audioFile);
 

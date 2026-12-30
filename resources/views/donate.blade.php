@@ -729,10 +729,24 @@
             }
         }
 
+        function shouldResetTurnstileAfterError(err, requestDispatched) {
+            if (!requestDispatched) return false;
+            const validationErrors = err?.data?.errors || err?.errors || {};
+            const explicitCaptchaFailure = err?.status === 422 && Boolean(validationErrors['cf-turnstile-response']);
+            const networkFailure = !err?.serverResponse;
+            return explicitCaptchaFailure || networkFailure;
+        }
+
+        function safeDonationError(message) {
+            const error = new Error(message);
+            error.userSafe = true;
+            return error;
+        }
+
         function tokenizeCard() {
             if (activePaymentMethod !== 'credit_card') return Promise.resolve(null);
             if (!window.MidtransNew3ds || typeof window.MidtransNew3ds.getCardToken !== 'function') {
-                return Promise.reject(new Error('Tokenisasi kartu Midtrans tidak tersedia. Periksa Client Key dan koneksi.'));
+                return Promise.reject(safeDonationError('Tokenisasi kartu tidak tersedia. Pilih metode lain atau coba lagi.'));
             }
 
             return new Promise((resolve, reject) => {
@@ -744,7 +758,7 @@
                 };
                 const timeout = setTimeout(() => {
                     clearCardFields();
-                    reject(new Error('Midtrans tidak merespons tokenisasi kartu. Silakan coba lagi.'));
+                    reject(safeDonationError('Tokenisasi kartu belum merespons. Coba lagi atau pilih metode pembayaran lain.'));
                 }, 30000);
                 const finish = (callback) => {
                     clearTimeout(timeout);
@@ -764,11 +778,11 @@
                         if (String(response?.status_code) === '200' && typeof response.token_id === 'string') {
                             finish(() => resolve(response.token_id));
                         } else {
-                            finish(() => reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.')));
+                            finish(() => reject(safeDonationError('Kartu tidak dapat diverifikasi. Periksa data kartu atau pilih metode lain.')));
                         }
                     },
                     onFailure: (response) => {
-                        finish(() => reject(new Error(response?.status_message || 'Kartu tidak dapat ditokenisasi.')));
+                        finish(() => reject(safeDonationError('Kartu tidak dapat diverifikasi. Periksa data kartu atau pilih metode lain.')));
                     },
                 });
             });
@@ -1036,6 +1050,7 @@
 
             idempotencyKey ??= makeIdempotencyKey();
             sessionStorage.setItem(idempotencyStorageKey, idempotencyKey);
+            let donationRequestDispatched = false;
 
             try {
                 const fd = new FormData();
@@ -1052,7 +1067,7 @@
                     ? window.turnstile.getResponse(turnstileWidgetId)
                     : '';
                 if (turnstileWidget && !turnstileToken) {
-                    const turnstileError = new Error('Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.');
+                    const turnstileError = safeDonationError('Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.');
                     turnstileError.status = 422;
                     turnstileError.errors = { 'cf-turnstile-response': [turnstileError.message] };
                     throw turnstileError;
@@ -1064,18 +1079,19 @@
 
                 if (activeMediaType === 'video_link') {
                     const vUrl = String(videoUrlInput.value || '').trim();
-                    if (!vUrl) throw new Error('Masukkan link video terlebih dahulu.');
+                    if (!vUrl) throw safeDonationError('Masukkan link video terlebih dahulu.');
                     fd.append('video_url', vUrl);
                 } else if (activeMediaType === 'voice_note') {
-                    if (!recordedFile) throw new Error('Rekam atau unggah voice note terlebih dahulu.');
+                    if (!recordedFile) throw safeDonationError('Rekam atau unggah voice note terlebih dahulu.');
                     fd.append('audio_file', recordedFile, recordedFile.name);
                     if (recordedDuration > 0) fd.append('duration_seconds', String(recordedDuration));
                 } else if (activeMediaType === 'audio') {
-                    if (!selectedAudioFile) throw new Error('Pilih file audio atau musik terlebih dahulu.');
+                    if (!selectedAudioFile) throw safeDonationError('Pilih file audio atau musik terlebih dahulu.');
                     fd.append('audio_file', selectedAudioFile, selectedAudioFile.name);
                     if (selectedAudioDuration > 0) fd.append('duration_seconds', String(selectedAudioDuration));
                 }
 
+                donationRequestDispatched = true;
                 const res = await fetch(@json(route('donations.store')), {
                     method: 'POST',
                     headers: {
@@ -1097,6 +1113,8 @@
                     error.status = res.status;
                     error.errors = data.errors || null;
                     error.data = data;
+                    error.serverResponse = true;
+                    error.correlationId = res.headers.get('X-Donation-Correlation-ID');
                     throw error;
                 }
 
@@ -1106,20 +1124,49 @@
                 paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
             } catch (err) {
                 const validationErrors = err?.data?.errors || err?.errors || {};
-                const captchaFailed = Boolean(validationErrors['cf-turnstile-response'])
-                    || /CAPTCHA|Turnstile|verifikasi keamanan/i.test(err.message || '');
+                const correlationReference = err?.correlationId
+                    ? ` Referensi: ${err.correlationId}`
+                    : '';
+                let errorMessage;
+                let toastKey = 'donation-error';
                 if (err instanceof TypeError) {
-                    showToast('Kesalahan koneksi ke server. Periksa jaringan lalu coba lagi.', 'error', 'connection-error');
-                } else if (captchaFailed) {
-                    showToast(err.message || 'Verifikasi CAPTCHA gagal. Selesaikan ulang verifikasi.', 'error', 'captcha-failed');
-                } else if (err.status === 502 || err.status === 503) {
-                    showToast(err.message || 'Checkout gagal diproses. Silakan coba lagi.', 'error', 'checkout-failed');
-                } else if (err.status === 409 || err.status === 422) {
-                    showToast(err.message || 'Periksa kembali data donasi Anda.', 'warning', 'validation-failed');
+                    errorMessage = 'Kesalahan koneksi ke server. Periksa jaringan sebelum mencoba lagi.';
+                    toastKey = 'connection-error';
+                } else if (err.status === 419) {
+                    errorMessage = 'Sesi donasi kedaluwarsa. Muat ulang halaman lalu selesaikan CAPTCHA kembali.';
+                } else if (err.status === 422) {
+                    if (validationErrors['cf-turnstile-response']) {
+                        errorMessage = 'Verifikasi CAPTCHA gagal atau kedaluwarsa. Selesaikan ulang verifikasi.';
+                        toastKey = 'captcha-failed';
+                    } else {
+                        errorMessage = err.userSafe && err.message
+                            ? err.message
+                            : 'Data donasi tidak valid. Periksa kembali isian dan lampiran Anda.';
+                        toastKey = 'validation-failed';
+                    }
+                } else if (err.status === 429) {
+                    errorMessage = 'Terlalu banyak percobaan. Tunggu sebentar sebelum mencoba lagi.';
+                } else if (err.status === 502) {
+                    errorMessage = 'Gateway belum mengonfirmasi pembayaran. Tunggu sebentar sebelum mencoba lagi dengan formulir yang sama.';
+                    toastKey = 'checkout-failed';
+                } else if (err.status === 503) {
+                    errorMessage = 'Status pembayaran sebelumnya belum dapat dipastikan. Jangan membuat pembayaran baru; coba lagi sebentar.';
+                    toastKey = 'checkout-failed';
+                } else if (err.status === 500) {
+                    errorMessage = 'Terjadi gangguan sementara. Tunggu sebentar sebelum memeriksa status atau mencoba lagi.';
+                    toastKey = 'checkout-failed';
                 } else {
-                    showToast(err.message || 'Terjadi kesalahan saat memproses donasi.', 'error', 'donation-error');
+                    errorMessage = err.serverResponse
+                        ? 'Donasi belum dapat diproses. Tunggu sebentar sebelum mencoba lagi.'
+                        : (err.userSafe && err.message
+                            ? err.message
+                            : 'Terjadi kesalahan saat memproses donasi.');
                 }
-                if (window.turnstile) {
+                const toastType = err.status === 422 && errorMessage.startsWith('Data donasi')
+                    ? 'warning'
+                    : 'error';
+                showToast(`${errorMessage}${correlationReference}`, toastType, toastKey);
+                if (window.turnstile && shouldResetTurnstileAfterError(err, donationRequestDispatched)) {
                     try { window.resetTurnstile('#turnstile-donate'); } catch (_) {}
                 }
             } finally {

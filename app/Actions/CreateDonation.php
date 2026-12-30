@@ -8,6 +8,7 @@ use App\Models\BlockedWord;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\MediaAsset;
+use App\Services\DonationDiagnostics;
 use App\Services\Media\MediaUploadService;
 use App\Services\Media\VideoLinkService;
 use App\Services\Payment\PaymentGateway;
@@ -21,6 +22,7 @@ class CreateDonation
         private PaymentGateway $gateway,
         private VideoLinkService $videoLinks,
         private MediaUploadService $mediaUploads,
+        private DonationDiagnostics $diagnostics,
     ) {}
 
     public function handle(array $data, ?string $idempotencyKey = null, ?UploadedFile $audioFile = null): Donation
@@ -60,11 +62,25 @@ class CreateDonation
 
                     if ($existing->status->value === 'failed' && empty($existing->payment_details['snap_token'])) {
                         try {
+                            $this->diagnostics->record('donation.gateway.requested', [
+                                'operation' => 'status_reconciliation',
+                                'payment_method' => $paymentMethod,
+                                'integration' => ($methodConfig['integration'] ?? null) === 'snap' ? 'snap' : 'core',
+                            ]);
                             $status = $this->gateway->status($existing->order_id);
-                        } catch (\Throwable $e) {
-                            report($e);
+                        } catch (\Throwable) {
+                            $this->diagnostics->record('donation.gateway.failed', [
+                                'operation' => 'status_reconciliation',
+                                'category' => 'status_unavailable',
+                            ]);
                             abort(503, 'Status pembayaran sebelumnya belum dapat dipastikan. Jangan membuat pembayaran baru; silakan coba lagi sesaat.');
                         }
+
+                        $this->diagnostics->record('donation.gateway.succeeded', [
+                            'operation' => 'status_reconciliation',
+                            'payment_method' => $paymentMethod,
+                            'integration' => ($methodConfig['integration'] ?? null) === 'snap' ? 'snap' : 'core',
+                        ]);
 
                         if (($status['not_found'] ?? false) !== true) {
                             abort(409, "Transaksi sebelumnya sudah tercatat di Midtrans atau statusnya belum aman untuk dicoba ulang. Periksa status pembayaran dengan Order ID {$existing->order_id}.");
@@ -72,6 +88,8 @@ class CreateDonation
 
                         $retryDonation = $existing;
                     } else {
+                        $this->diagnostics->record('donation.gateway.skipped', ['category' => 'idempotent_replay']);
+
                         return $existing;
                     }
                 }
@@ -173,8 +191,15 @@ class CreateDonation
                 $mediaAsset->update(['owner_id' => $donation->id]);
             }
 
+            $integration = ($methodConfig['integration'] ?? null) === 'snap' ? 'snap' : 'core';
+            $this->diagnostics->record('donation.gateway.requested', [
+                'operation' => 'create',
+                'payment_method' => $paymentMethod,
+                'integration' => $integration,
+            ]);
+
             try {
-                if (($methodConfig['integration'] ?? null) === 'snap') {
+                if ($integration === 'snap') {
                     $snap = $this->gateway->createSnapTransaction(
                         $donation->order_id,
                         $gross,
@@ -189,13 +214,24 @@ class CreateDonation
                         isset($data['card_token']) ? (string) $data['card_token'] : null,
                     );
                 }
-            } catch (\Throwable $e) {
+            } catch (\Throwable) {
+                $this->diagnostics->record('donation.gateway.failed', [
+                    'operation' => 'create',
+                    'category' => 'gateway_error',
+                    'payment_method' => $paymentMethod,
+                    'integration' => $integration,
+                ]);
                 $donation->forceFill(['status' => 'failed'])->save();
-                report($e);
                 abort(502, 'Pembayaran sedang bermasalah, silakan coba lagi.');
             }
 
-            if (($methodConfig['integration'] ?? null) === 'snap') {
+            $this->diagnostics->record('donation.gateway.succeeded', [
+                'operation' => 'create',
+                'payment_method' => $paymentMethod,
+                'integration' => $integration,
+            ]);
+
+            if ($integration === 'snap') {
                 $donation->update([
                     'expires_at' => now()->addSeconds((int) $methodConfig['expiry_seconds']),
                     'payment_details' => [

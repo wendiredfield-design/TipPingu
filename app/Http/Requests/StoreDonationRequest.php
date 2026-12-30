@@ -7,9 +7,10 @@ namespace App\Http\Requests;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Rules\TurnstileRule;
+use App\Services\DonationDiagnostics;
 use App\Services\Media\MediaUploadService;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDonationRequest extends FormRequest
 {
@@ -52,6 +53,8 @@ class StoreDonationRequest extends FormRequest
             }
 
             if ($this->isPendingIdempotentReplay()) {
+                app(DonationDiagnostics::class)->record('donation.turnstile.skipped', ['category' => 'idempotent_replay']);
+
                 return;
             }
 
@@ -60,6 +63,15 @@ class StoreDonationRequest extends FormRequest
                 $validator->errors()->add('cf-turnstile-response', $message);
             });
         });
+    }
+
+    protected function failedValidation(Validator $validator)
+    {
+        app(DonationDiagnostics::class)->record('donation.validation.failed', [
+            'fields' => array_keys($validator->errors()->messages()),
+        ]);
+
+        parent::failedValidation($validator);
     }
 
     private function isPendingIdempotentReplay(): bool

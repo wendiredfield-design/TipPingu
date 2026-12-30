@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Security;
 
+use App\Services\DonationDiagnostics;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -80,6 +81,10 @@ class TurnstileService
     public function verify(?string $token, ?string $ip = null, ?string $expectedAction = null): array
     {
         if (! $this->isEnforced()) {
+            if ($expectedAction === 'donate') {
+                app(DonationDiagnostics::class)->record('donation.turnstile.skipped', ['category' => 'not_enforced']);
+            }
+
             return [
                 'success' => true,
                 'message' => null,
@@ -90,6 +95,7 @@ class TurnstileService
         $secret = config('services.turnstile.secret_key');
         if (! is_string($secret) || trim($secret) === '') {
             Log::critical('turnstile.secret_key_missing');
+            $this->logDonationFailure($expectedAction, 'missing_secret');
 
             return [
                 'success' => false,
@@ -100,6 +106,8 @@ class TurnstileService
 
         $token = is_string($token) ? trim($token) : '';
         if ($token === '') {
+            $this->logDonationFailure($expectedAction, 'missing_token');
+
             return [
                 'success' => false,
                 'message' => 'Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.',
@@ -108,6 +116,8 @@ class TurnstileService
         }
 
         if (strlen($token) > 2048) {
+            $this->logDonationFailure($expectedAction, 'invalid_token');
+
             return [
                 'success' => false,
                 'message' => 'Token verifikasi CAPTCHA tidak valid.',
@@ -138,6 +148,7 @@ class TurnstileService
             || (isset($urlParts['port']) && $urlParts['port'] !== 443)
         ) {
             Log::critical('turnstile.invalid_verify_url');
+            $this->logDonationFailure($expectedAction, 'provider_unavailable');
 
             return [
                 'success' => false,
@@ -162,9 +173,8 @@ class TurnstileService
             if (! $response->ok()) {
                 Log::warning('turnstile.verify_http_error', [
                     'status' => $response->status(),
-                    'error_codes' => $errorCodes,
-                    'ip_hash' => $this->ipHash($ip),
                 ]);
+                $this->logDonationFailure($expectedAction, 'provider_unavailable');
 
                 return [
                     'success' => false,
@@ -178,10 +188,8 @@ class TurnstileService
             $success = is_array($body) && ($body['success'] ?? false) === true;
 
             if (! $success) {
-                Log::info('turnstile.verify_failed', [
-                    'error_codes' => $errorCodes,
-                    'ip_hash' => $this->ipHash($ip),
-                ]);
+                Log::info('turnstile.verify_failed', ['category' => $this->failureCategory($errorCodes)]);
+                $this->logDonationFailure($expectedAction, $this->failureCategory($errorCodes));
 
                 return [
                     'success' => false,
@@ -191,11 +199,8 @@ class TurnstileService
             }
 
             if ($expectedAction !== null && (! is_string($body['action'] ?? null) || ! hash_equals($expectedAction, $body['action']))) {
-                Log::warning('turnstile.action_mismatch', [
-                    'expected' => $expectedAction,
-                    'received' => is_string($body['action'] ?? null) ? $body['action'] : null,
-                    'ip_hash' => $this->ipHash($ip),
-                ]);
+                Log::warning('turnstile.action_mismatch');
+                $this->logDonationFailure($expectedAction, 'action_mismatch');
 
                 return [
                     'success' => false,
@@ -215,11 +220,8 @@ class TurnstileService
                 || ! in_array($hostname, $expectedHostnames, true)
                 || ($requestHost !== '' && $hostname !== $requestHost)
             ) {
-                Log::warning('turnstile.hostname_mismatch', [
-                    'expected' => $expectedHostnames,
-                    'received' => $hostname,
-                    'ip_hash' => $this->ipHash($ip),
-                ]);
+                Log::warning('turnstile.hostname_mismatch');
+                $this->logDonationFailure($expectedAction, 'hostname_mismatch');
 
                 return [
                     'success' => false,
@@ -231,9 +233,8 @@ class TurnstileService
             // Cloudflare tokens are single-use; enforce replay protection locally as well.
             $replayKey = 'turnstile:used:'.hash('sha256', trim($secret)."\0".$token);
             if (! Cache::add($replayKey, true, 5)) {
-                Log::warning('turnstile.token_reused', [
-                    'ip_hash' => $this->ipHash($ip),
-                ]);
+                Log::warning('turnstile.token_reused');
+                $this->logDonationFailure($expectedAction, 'token_expired_or_used');
 
                 return [
                     'success' => false,
@@ -242,16 +243,18 @@ class TurnstileService
                 ];
             }
 
+            if ($expectedAction === 'donate') {
+                app(DonationDiagnostics::class)->record('donation.turnstile.passed');
+            }
+
             return [
                 'success' => true,
                 'message' => null,
                 'error_codes' => [],
             ];
-        } catch (\Throwable $e) {
-            Log::warning('turnstile.verify_exception', [
-                'error' => $e->getMessage(),
-                'ip_hash' => $this->ipHash($ip),
-            ]);
+        } catch (\Throwable) {
+            Log::warning('turnstile.verify_exception');
+            $this->logDonationFailure($expectedAction, 'network_error');
 
             return [
                 'success' => false,
@@ -259,6 +262,34 @@ class TurnstileService
                 'error_codes' => ['network-error'],
             ];
         }
+    }
+
+    private function logDonationFailure(?string $expectedAction, string $category): void
+    {
+        if ($expectedAction === 'donate') {
+            app(DonationDiagnostics::class)->record('donation.turnstile.failed', ['category' => $category]);
+        }
+    }
+
+    private function failureCategory(array $errorCodes): string
+    {
+        if (in_array('timeout-or-duplicate', $errorCodes, true)) {
+            return 'token_expired_or_used';
+        }
+
+        if (in_array('missing-input-response', $errorCodes, true)) {
+            return 'missing_token';
+        }
+
+        if (in_array('invalid-input-response', $errorCodes, true)) {
+            return 'invalid_token';
+        }
+
+        if (array_intersect(['invalid-input-secret', 'missing-input-secret'], $errorCodes) !== []) {
+            return 'missing_secret';
+        }
+
+        return 'verification_failed';
     }
 
     private function failureMessage(array $errorCodes): ?string
@@ -280,10 +311,5 @@ class TurnstileService
         }
 
         return null;
-    }
-
-    private function ipHash(?string $ip): ?string
-    {
-        return $ip !== null && $ip !== '' ? substr(hash('sha256', $ip), 0, 16) : null;
     }
 }
