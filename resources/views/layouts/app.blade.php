@@ -46,6 +46,8 @@
             role="dialog"
             aria-modal="true"
             aria-label="Navigasi utama"
+            aria-hidden="true"
+            inert
             class="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] -translate-x-full border-r border-sk-border bg-sk-sidebar transition-transform duration-200 lg:hidden"
         >
             <div class="flex h-full flex-col">
@@ -108,21 +110,50 @@
                 if (!d || !b) return;
                 lastFocus = document.activeElement;
                 b.classList.remove('hidden');
+                d.removeAttribute('inert');
+                d.setAttribute('aria-hidden', 'false');
                 d.classList.remove('-translate-x-full');
                 toggleBtn()?.setAttribute('aria-expanded', 'true');
                 document.body.classList.add('overflow-hidden');
+                d.querySelector('[data-sk-drawer-close], a[href], button:not([disabled])')?.focus();
             }
 
             function closeDrawer() {
                 const d = drawer();
                 const b = backdrop();
                 if (!d || !b) return;
+                d.setAttribute('inert', '');
+                d.setAttribute('aria-hidden', 'true');
                 d.classList.add('-translate-x-full');
                 b.classList.add('hidden');
                 toggleBtn()?.setAttribute('aria-expanded', 'false');
                 document.body.classList.remove('overflow-hidden');
                 if (lastFocus && typeof lastFocus.focus === 'function') {
                     lastFocus.focus();
+                }
+            }
+
+            function trapDrawerFocus(event) {
+                const d = drawer();
+                const openModal = document.querySelector('[role="dialog"]:not([hidden]):not(#sk-mobile-drawer)');
+                if (!d || d.hasAttribute('inert') || openModal) return;
+
+                const focusable = Array.from(d.querySelectorAll(
+                    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                )).filter((element) => element.getClientRects().length > 0);
+                if (focusable.length === 0) return;
+
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (!d.contains(document.activeElement)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                } else if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
                 }
             }
 
@@ -176,6 +207,10 @@
             });
 
             document.addEventListener('keydown', (e) => {
+                if (e.key === 'Tab') {
+                    trapDrawerFocus(e);
+                    return;
+                }
                 if (e.key !== 'Escape') return;
                 const openDialog = document.querySelector('[role="dialog"]:not([hidden]):not(#sk-mobile-drawer)');
                 if (openDialog) {

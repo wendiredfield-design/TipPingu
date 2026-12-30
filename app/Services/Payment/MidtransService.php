@@ -123,12 +123,25 @@ class MidtransService implements PaymentGateway
             throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
         }
 
+        $clientKey = config('donation.client_key');
+        if (! is_string($clientKey) || trim($clientKey) === '') {
+            throw new \RuntimeException('MIDTRANS_CLIENT_KEY belum dikonfigurasi untuk Snap.');
+        }
+
+        $this->assertEnvironmentMatchesBaseUrl();
+
         if ($amount <= 0) {
             throw new \InvalidArgumentException('Nominal transaksi harus lebih dari 0.');
         }
 
         $selected = config("donation.payment_methods.{$method}");
-        if (! is_array($selected) || ($selected['integration'] ?? null) !== 'snap' || ! is_string($selected['snap_payment_type'] ?? null)) {
+        if (
+            ! is_array($selected)
+            || ($selected['integration'] ?? null) !== 'snap'
+            || ! is_string($selected['snap_payment_type'] ?? null)
+            || ! in_array($selected['snap_payment_type'], ['dana', 'ovo'], true)
+            || ($selected['payment_type'] ?? null) !== $selected['snap_payment_type']
+        ) {
             throw new \InvalidArgumentException('Metode pembayaran Snap tidak didukung.');
         }
 
@@ -155,7 +168,8 @@ class MidtransService implements PaymentGateway
             ->throw();
 
         $data = $response->json();
-        if (! is_array($data) || ! is_string($data['token'] ?? null) || $data['token'] === '') {
+        $token = is_array($data) && is_string($data['token'] ?? null) ? trim($data['token']) : '';
+        if ($token === '' || strlen($token) > 256 || preg_match('/^[A-Za-z0-9\-_]{8,}$/', $token) !== 1) {
             throw new \RuntimeException('Midtrans tidak mengembalikan token pembayaran Snap yang valid.');
         }
 
@@ -189,7 +203,12 @@ class MidtransService implements PaymentGateway
             throw new \InvalidArgumentException('Format order_id tidak valid.');
         }
 
-        return $this->client()->get("/v2/{$orderId}/status")->throw()->json();
+        $response = $this->client()->get("/v2/{$orderId}/status");
+        if ($response->status() === 404) {
+            return ['status_code' => '404', 'transaction_status' => 'not_found', 'not_found' => true];
+        }
+
+        return $response->throw()->json();
     }
 
     public function verify(array $p): bool

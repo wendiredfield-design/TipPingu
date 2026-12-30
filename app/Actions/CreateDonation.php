@@ -43,18 +43,37 @@ class CreateDonation
         }
 
         $execute = function () use ($creator, $data, $requested, $mdrRate, $paymentMethod, $methodConfig, $idempotencyKey, $audioFile): Donation {
+            $retryDonation = null;
             if ($idempotencyKey !== null) {
                 $existing = Donation::with('mediaAsset')->where('idempotency_key', $idempotencyKey)->first();
                 if ($existing) {
+                    $storedMethod = $existing->payment_details['method'] ?? null;
                     if (
                         $existing->creator_id !== $creator->id
                         || bccomp((string) $existing->requested_amount, (string) $requested, 2) !== 0
-                        || ($existing->payment_details['method'] ?? 'qris') !== $paymentMethod
+                        || (is_string($storedMethod)
+                            ? $storedMethod !== $paymentMethod
+                            : $existing->payment_type !== $methodConfig['payment_type'])
                     ) {
                         abort(409, 'Idempotency-Key sudah digunakan untuk transaksi lain.');
                     }
 
-                    return $existing;
+                    if ($existing->status->value === 'failed' && empty($existing->payment_details['snap_token'])) {
+                        try {
+                            $status = $this->gateway->status($existing->order_id);
+                        } catch (\Throwable $e) {
+                            report($e);
+                            abort(503, 'Status pembayaran sebelumnya belum dapat dipastikan. Jangan membuat pembayaran baru; silakan coba lagi sesaat.');
+                        }
+
+                        if (($status['not_found'] ?? false) !== true) {
+                            abort(409, "Transaksi sebelumnya sudah tercatat di Midtrans atau statusnya belum aman untuk dicoba ulang. Periksa status pembayaran dengan Order ID {$existing->order_id}.");
+                        }
+
+                        $retryDonation = $existing;
+                    } else {
+                        return $existing;
+                    }
                 }
             }
 
@@ -74,7 +93,7 @@ class CreateDonation
 
             /** @var MediaAsset|null $mediaAsset */
             $mediaAsset = null;
-            if (in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile !== null) {
+            if ($retryDonation === null && in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile !== null) {
                 try {
                     $duration = isset($data['duration_seconds']) ? (int) $data['duration_seconds'] : null;
                     $mediaAsset = $this->mediaUploads->storeAudio(
@@ -88,12 +107,14 @@ class CreateDonation
                 } catch (\InvalidArgumentException $e) {
                     abort(422, $e->getMessage());
                 }
-            } elseif (in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile === null) {
+            } elseif ($retryDonation === null && in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile === null) {
                 abort(422, 'File audio atau rekaman suara wajib dilampirkan.');
             }
 
             $gross = $requested;
-            if ($creator->fee_bearer->value === 'donor') {
+            if ($retryDonation !== null) {
+                $gross = (int) $retryDonation->gross_amount;
+            } elseif ($creator->fee_bearer->value === 'donor') {
                 $exact = bcdiv((string) $requested, bcsub('1', $mdrRate, 6), 6);
                 $gross = (int) $exact + (bccomp($exact, (string) (int) $exact, 6) > 0 ? 1 : 0);
             }
@@ -112,29 +133,41 @@ class CreateDonation
 
             $expiryMinutes = max(5, min(1440, (int) config('donation.expiry_minutes', 15)));
 
-            $donation = $creator->donations()->make([
-                'order_id' => (string) Str::ulid(),
-                'idempotency_key' => $idempotencyKey,
-                'payment_type' => $methodConfig['payment_type'],
-                'currency' => (string) config('donation.currency', 'IDR'),
-                'donor_name' => mb_substr($donorName, 0, 50),
-                'requested_amount' => bcadd((string) $requested, '0', 2),
-                'gross_amount' => bcadd((string) $gross, '0', 2),
-                'fee_bearer' => $creator->fee_bearer->value,
-                'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
-                'media_type' => $mediaType,
-                'video_url' => $videoInfo['url'] ?? null,
-                'video_provider' => $videoInfo['provider'] ?? null,
-                'video_embed_url' => $videoInfo['embed_url'] ?? null,
-                'media_asset_id' => $mediaAsset?->id,
-                'expires_at' => now()->addMinutes($expiryMinutes),
-            ]);
-            $donation->forceFill([
-                'fee_amount' => $estimatedFee,
-                'net_amount' => $estimatedNet,
-                'mdr_rate' => bcadd($mdrRate, '0', 6),
-                'status' => 'pending',
-            ])->save();
+            if ($retryDonation !== null) {
+                $donation = $retryDonation;
+                $donation->forceFill([
+                    'status' => 'pending',
+                    'expires_at' => now()->addMinutes($expiryMinutes),
+                ])->save();
+            } else {
+                $donation = $creator->donations()->make([
+                    'order_id' => (string) Str::ulid(),
+                    'idempotency_key' => $idempotencyKey,
+                    'payment_type' => $methodConfig['payment_type'],
+                    'currency' => (string) config('donation.currency', 'IDR'),
+                    'donor_name' => mb_substr($donorName, 0, 50),
+                    'requested_amount' => bcadd((string) $requested, '0', 2),
+                    'gross_amount' => bcadd((string) $gross, '0', 2),
+                    'fee_bearer' => $creator->fee_bearer->value,
+                    'payment_details' => [
+                        'method' => $paymentMethod,
+                        'payment_type' => $methodConfig['payment_type'],
+                    ],
+                    'message' => $this->clean((string) ($data['message'] ?? ''), $words->all()),
+                    'media_type' => $mediaType,
+                    'video_url' => $videoInfo['url'] ?? null,
+                    'video_provider' => $videoInfo['provider'] ?? null,
+                    'video_embed_url' => $videoInfo['embed_url'] ?? null,
+                    'media_asset_id' => $mediaAsset?->id,
+                    'expires_at' => now()->addMinutes($expiryMinutes),
+                ]);
+                $donation->forceFill([
+                    'fee_amount' => $estimatedFee,
+                    'net_amount' => $estimatedNet,
+                    'mdr_rate' => bcadd($mdrRate, '0', 6),
+                    'status' => 'pending',
+                ])->save();
+            }
 
             if ($mediaAsset !== null) {
                 $mediaAsset->update(['owner_id' => $donation->id]);

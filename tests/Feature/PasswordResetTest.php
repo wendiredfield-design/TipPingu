@@ -55,12 +55,12 @@ class PasswordResetTest extends TestCase
 
         $resExisting = $this->postJson('/api/forgot-password', [
             'email' => 'registered@example.test',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertOk();
 
         $resUnknown = $this->postJson('/api/forgot-password', [
             'email' => 'unknown@example.test',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertOk();
 
         // Exact same generic anti-enumeration message

@@ -70,12 +70,13 @@ class DonationTest extends TestCase
             ]);
         $this->app->instance(PaymentGateway::class, $gateway);
 
+        $turnstileToken = $this->turnstileToken();
         $payload = [
             'username' => 'demo',
             'donor_name' => '<b>Budi</b>',
             'amount' => 50000,
             'message' => 'Semangatttttt jangan kasar ya',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $turnstileToken,
         ];
 
         $first = $this->withHeaders(['Idempotency-Key' => 'idem-key-123456'])
@@ -83,7 +84,7 @@ class DonationTest extends TestCase
             ->assertCreated();
 
         $second = $this->withHeaders(['Idempotency-Key' => 'idem-key-123456'])
-            ->postJson('/api/donations', $payload)
+            ->postJson('/api/donations', [...$payload, 'cf-turnstile-response' => $this->turnstileToken()])
             ->assertCreated();
 
         $this->assertSame($first->json('order_id'), $second->json('order_id'));
@@ -97,7 +98,7 @@ class DonationTest extends TestCase
             'net_amount' => 49650,
         ]);
         Http::assertSentCount(1);
-        Http::assertSent(fn ($request): bool => $request['response'] === 'test-turnstile-token'
+        Http::assertSent(fn ($request): bool => $request['response'] === $turnstileToken
             && $request['secret'] === 'test-secret-key');
 
         // Status endpoint works and does NOT expose internal fee_amount/net_amount (L-1)
@@ -142,7 +143,7 @@ class DonationTest extends TestCase
             'donor_name' => 'Budi',
             'amount' => 10000,
             'payment_method' => 'bank_bca',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertCreated()
             ->assertJsonPath('payment_type', 'bank_transfer')
             ->assertJsonPath('payment_details.va_number', '1234567890');
@@ -181,7 +182,7 @@ class DonationTest extends TestCase
             'donor_name' => 'Budi',
             'amount' => 10000,
             'payment_method' => 'gopay',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertCreated()
             ->assertJsonPath('payment_type', 'gopay')
             ->assertJsonPath('payment_url_or_qr', $qrUrl)
@@ -231,7 +232,7 @@ class DonationTest extends TestCase
                 'donor_name' => 'Budi',
                 'amount' => 10000,
                 'payment_method' => $method,
-                'cf-turnstile-response' => 'test-turnstile-token',
+                'cf-turnstile-response' => $this->turnstileToken(),
             ])->assertCreated()
                 ->assertJsonPath('payment_type', $method)
                 ->assertJsonPath('payment_details.method', $method)
@@ -265,6 +266,7 @@ class DonationTest extends TestCase
         ];
         config([
             'donation.client_key' => 'test-client-key',
+            'donation.server_key' => 'test-server-key',
             'donation.payment_methods' => $methods,
         ]);
 
@@ -281,7 +283,7 @@ class DonationTest extends TestCase
             'username' => 'demo',
             'donor_name' => 'Budi',
             'amount' => 10000,
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
             'payment_method' => 'fake_bank',
         ])->assertUnprocessable();
     }
@@ -317,7 +319,7 @@ class DonationTest extends TestCase
             'username' => 'demo',
             'donor_name' => 'Budi',
             'amount' => 10000,
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertStatus(502);
 
         $this->assertDatabaseHas('donations', ['status' => 'failed']);
@@ -416,7 +418,7 @@ class DonationTest extends TestCase
             'donor_name' => 'Rina',
             'amount' => 10000,
             'message' => "class pass tidak kena, tapi k\u{200B}a\u{200B}s\u{200B}a\u{200B}r dan ass disensor",
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => $this->turnstileToken(),
         ])->assertCreated();
 
         $this->assertDatabaseHas('donations', [

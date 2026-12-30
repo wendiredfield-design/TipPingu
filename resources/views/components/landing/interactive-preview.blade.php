@@ -10,7 +10,7 @@
                 Coba Pengalaman <span class="sk-gradient-text">TipPingu</span> Secara Langsung
             </h2>
             <p class="mt-3 text-sm leading-relaxed text-sk-secondary sm:text-base">
-                Jelajahi simulasi kartu donasi, pesan dukungan, pemutar audio chime, notifikasi realtime, hingga tampilan OBS Overlay.
+                Jelajahi simulasi kartu donasi, pesan dukungan, pemutar audio chime, notifikasi realtime, hingga tampilan Streaming Overlay.
             </p>
         </div>
 
@@ -29,7 +29,7 @@
                 Notifikasi Donasi
             </button>
             <button type="button" role="tab" aria-selected="false" data-tp-preview-tab="obs" class="tp-preview-tab sk-btn sk-btn-secondary px-4 py-2 text-xs sm:text-sm">
-                OBS Overlay
+                Streaming Overlay
             </button>
         </div>
 
@@ -224,10 +224,10 @@
                 </div>
             </div>
 
-            <!-- Panel 5: OBS Overlay -->
+            <!-- Panel 5: Streaming Overlay -->
             <div data-tp-preview-panel="obs" hidden class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
                 <div class="space-y-3 lg:col-span-5">
-                    <h3 class="text-lg font-bold text-sk-text">Simulasi OBS Overlay</h3>
+                    <h3 class="text-lg font-bold text-sk-text">Simulasi Streaming Overlay</h3>
                     <p class="text-sm text-sk-secondary">
                         Tampilan transparan bertema Black &amp; Metallic Red dengan kontrol skip, replay, chime audio, serta Text-to-Speech Bahasa Indonesia.
                     </p>

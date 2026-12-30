@@ -1,6 +1,6 @@
 @props([
     'title' => 'TipPingu — Platform Dukungan Kreator',
-    'description' => 'TipPingu adalah platform dukungan kreator berbasis QRIS dengan voice note, donasi multimedia, notifikasi realtime, OBS Overlay, dan keamanan ledger append-only.',
+    'description' => 'TipPingu adalah platform dukungan kreator berbasis QRIS dengan voice note, donasi multimedia, notifikasi realtime, streaming overlay, dan keamanan ledger append-only.',
 ])
 
 <!doctype html>
