@@ -1,6 +1,6 @@
 <header id="tpNavbar" class="sticky top-0 z-40 w-full border-b border-sk-border/80 bg-sk-bg/90 backdrop-blur-xl transition-colors duration-200">
     <div id="tpScrollProgress" class="tp-scroll-progress" aria-hidden="true"></div>
-    <div class="mx-auto flex h-20 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12">
+    <div class="mx-auto flex h-16 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:h-20 sm:gap-4 sm:px-8 lg:px-12">
         <div class="shrink-0">
             <x-brand-logo size="md" :href="url('/#beranda')" />
         </div>
@@ -13,7 +13,7 @@
             <a href="{{ url('/#cara-kerja') }}" data-tp-nav="cara-kerja" class="tp-nav-pill rounded-full px-4 py-2">Cara Kerja</a>
             <a href="{{ url('/#fitur') }}" data-tp-nav="fitur" class="tp-nav-pill rounded-full px-4 py-2">Fitur</a>
             <a href="{{ url('/#peran') }}" data-tp-nav="peran" class="tp-nav-pill rounded-full px-4 py-2">Peran Akun</a>
-            <a href="{{ url('/#obs-overlay') }}" data-tp-nav="obs-overlay" class="tp-nav-pill rounded-full px-4 py-2">Streaming Overlay</a>
+            <a href="{{ url('/panduan-overlay') }}" class="tp-nav-pill rounded-full px-4 py-2 {{ request()->is('panduan-overlay*') ? 'is-active' : '' }}">Streaming Overlay</a>
             <a href="{{ url('/forum') }}" class="tp-nav-pill rounded-full px-4 py-2 {{ request()->is('forum*') ? 'is-active' : '' }}">Forum Bug</a>
         </nav>
 
@@ -45,7 +45,7 @@
             <a href="{{ url('/#cara-kerja') }}" data-tp-nav-mobile="cara-kerja" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text">Cara Kerja</a>
             <a href="{{ url('/#fitur') }}" data-tp-nav-mobile="fitur" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text">Fitur</a>
             <a href="{{ url('/#peran') }}" data-tp-nav-mobile="peran" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text">Peran Akun</a>
-            <a href="{{ url('/#obs-overlay') }}" data-tp-nav-mobile="obs-overlay" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text">Streaming Overlay</a>
+            <a href="{{ url('/panduan-overlay') }}" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text {{ request()->is('panduan-overlay*') ? 'bg-sk-elevated text-sk-text' : '' }}">Streaming Overlay</a>
             <a href="{{ url('/forum') }}" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text {{ request()->is('forum*') ? 'bg-sk-elevated text-sk-text' : '' }}">Forum Pelaporan Bug</a>
             <a href="{{ url('/#kontak-admin') }}" class="rounded-xl px-4 py-2.5 transition hover:bg-sk-elevated hover:text-sk-text">Hubungi Admin</a>
             <div class="mt-3 grid grid-cols-2 gap-3 border-t border-sk-border pt-4">

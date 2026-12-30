@@ -19,8 +19,8 @@
                 'Tarif biaya MDR dihitung otomatis sebagai snapshot di sisi server',
                 'Opsi penanggung biaya fleksibel: Kreator atau Pendukung',
             ],
-            'ctaLabel' => 'Coba Simulasi Midtrans',
-            'ctaHref' => '#obs-overlay',
+            'ctaLabel' => 'Daftar & Mulai',
+            'ctaHref' => url('/register'),
         ],
         [
             'key' => 'voicenote',
@@ -34,8 +34,8 @@
                 'Pemutar audio terintegrasi langsung di dashboard kreator',
                 'Validasi format & batas ukuran file di backend',
             ],
-            'ctaLabel' => 'Dengar Chime Demo',
-            'ctaHref' => '#obs-overlay',
+            'ctaLabel' => 'Panduan Overlay',
+            'ctaHref' => url('/panduan-overlay'),
         ],
         [
             'key' => 'audio',
@@ -49,23 +49,23 @@
                 'Kontrol moderasi sebelum diputar saat siaran',
                 'Penyimpanan privat dengan signed URL berbatas waktu',
             ],
-            'ctaLabel' => 'Lihat Preview Audio',
-            'ctaHref' => '#obs-overlay',
+            'ctaLabel' => 'Lihat Cara Kerja',
+            'ctaHref' => '#cara-kerja',
         ],
         [
             'key' => 'video',
-            'title' => 'Link Video',
-            'short' => 'Bagikan tautan video YouTube, Vimeo, TikTok, atau Twitch lengkap dengan preview aman.',
+            'title' => 'Lagu & Link Video YouTube',
+            'short' => 'Cari judul lagu YouTube langsung dari halaman donasi atau tempel link Vimeo, TikTok, dan Twitch.',
             'badge' => 'Multimedia',
             'icon' => 'm15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z',
-            'detail' => 'TipPingu memvalidasi host video yang dikirimkan pendukung sehingga aman dari tautan berbahaya. Kreator dapat membuka atau meninjau klip langsung dari riwayat donasi.',
+            'detail' => 'TipPingu memvalidasi host video yang dikirimkan pendukung sehingga aman dari tautan berbahaya. Lagu YouTube dan video dapat diputar langsung melalui link overlay mediashare terpisah.',
             'points' => [
-                'Mendukung tautan platform video utama',
+                'Pencarian judul lagu YouTube langsung di halaman donasi',
                 'Sanitasi URL & filter kata terlarang otomatis',
-                'Tampil rapi pada kartu pesan & antrean overlay',
+                'Link overlay mediashare terpisah dari donasi teks',
             ],
-            'ctaLabel' => 'Coba Preview Pesan',
-            'ctaHref' => '#obs-overlay',
+            'ctaLabel' => 'Panduan Overlay',
+            'ctaHref' => url('/panduan-overlay'),
         ],
         [
             'key' => 'cs',
@@ -214,119 +214,81 @@
             <div class="tp-hero-grid pointer-events-none absolute inset-0" aria-hidden="true"></div>
             <div class="tp-hero-vignette pointer-events-none absolute inset-0" aria-hidden="true"></div>
 
-            <div class="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-10 px-4 py-12 sm:px-8 sm:py-16 lg:grid-cols-12 lg:gap-8 lg:px-12 lg:py-20">
+            <div class="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-8 px-4 py-10 sm:px-8 sm:py-16 lg:grid-cols-12 lg:gap-10 lg:px-12 lg:py-20">
                 <!-- Left Column -->
-                <div class="lg:col-span-5">
-                    <div class="inline-flex items-center gap-2 rounded-full border border-sk-red-bright/40 bg-sk-red/16 px-4 py-1.5 text-xs font-semibold tracking-[0.1em] text-[#FF8A93] uppercase">
-                        <span class="h-2 w-2 rounded-full bg-sk-red-bright shadow-[0_0_8px_#E32636]" aria-hidden="true"></span>
+                <div class="lg:col-span-6">
+                    <div class="inline-flex items-center gap-2 rounded-full border border-sk-red-bright/40 bg-sk-red/16 px-3.5 py-1.5 text-[11px] font-semibold tracking-[0.08em] text-[#FF8A93] uppercase sm:px-4 sm:text-xs">
+                        <span class="h-2 w-2 shrink-0 rounded-full bg-sk-red-bright shadow-[0_0_8px_#E32636]" aria-hidden="true"></span>
                         Platform Dukungan Kreator Indonesia
                     </div>
 
-                    <h1 class="mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight text-sk-text sm:text-5xl xl:text-[3.75rem]">
+                    <h1 class="mt-5 text-[2.15rem] font-extrabold leading-[1.1] tracking-tight text-sk-text sm:mt-6 sm:text-5xl xl:text-[3.5rem]">
                         Satu Platform,<br>
                         <span class="tp-animated-gradient">Segala Dukungan</span><br>
                         Kreator.
                     </h1>
 
-                    <p class="mt-5 max-w-xl text-base leading-relaxed text-sk-secondary sm:text-lg">
+                    <p class="mt-4 max-w-xl text-[15px] leading-relaxed text-sk-secondary sm:mt-5 sm:text-lg">
                         <strong class="font-semibold text-sk-text">TipPingu</strong> menghubungkan User, Kreator, dan Admin dalam satu ekosistem donasi terintegrasi <strong class="font-semibold text-sk-text">Midtrans</strong> yang cepat, aman, ekspresif, dan transparan.
                     </p>
 
-                    <div class="mt-8 flex flex-wrap items-center gap-3.5">
-                        <x-button variant="primary" size="lg" :href="url('/register')" class="tp-btn-shine px-7 py-3.5 text-sm sm:text-base">
+                    <div class="mt-7 flex flex-col gap-3 sm:mt-8 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
+                        <x-button variant="primary" size="lg" :href="url('/register')" class="tp-btn-shine min-h-12 w-full justify-center px-7 py-3.5 text-sm sm:w-auto sm:text-base">
                             Mulai Sekarang
                             <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
                             </svg>
                         </x-button>
-                        <x-button variant="secondary" size="lg" href="#fitur" class="px-7 py-3.5 text-sm sm:text-base">
+                        <x-button variant="secondary" size="lg" href="#fitur" class="min-h-12 w-full justify-center px-7 py-3.5 text-sm sm:w-auto sm:text-base">
                             Lihat Fitur
                         </x-button>
                     </div>
 
                     <!-- Highlight Feature Chips -->
-                    <div class="mt-8 flex flex-wrap items-center gap-2 rounded-2xl border border-sk-border/80 bg-[#111114]/90 px-4 py-3">
-                        <span class="mr-1 text-[11px] font-semibold tracking-wider text-sk-muted uppercase">Fitur Utama:</span>
-                        <span class="rounded-full border border-sk-red-bright/40 bg-sk-red/18 px-3 py-1 text-xs font-medium text-[#FF8A93]">Midtrans</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-3 py-1 text-xs font-medium text-sk-text">Voice Note</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-3 py-1 text-xs font-medium text-sk-text">Donasi Multimedia</span>
-                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-3 py-1 text-xs font-medium text-sk-text">OBS Alert</span>
+                    <div class="mt-7 flex flex-wrap items-center gap-2 rounded-2xl border border-sk-border/80 bg-[#111114]/90 px-3.5 py-3 sm:mt-8 sm:px-4">
+                        <span class="mr-1 text-[11px] font-semibold tracking-wider text-sk-muted uppercase">Fitur:</span>
+                        <span class="rounded-full border border-sk-red-bright/40 bg-sk-red/18 px-2.5 py-1 text-xs font-medium text-[#FF8A93]">Midtrans</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Voice Note</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">Lagu YouTube</span>
+                        <span class="rounded-full border border-white/10 bg-[#1A1A1F] px-2.5 py-1 text-xs font-medium text-sk-text">2 Overlay Terpisah</span>
                     </div>
                 </div>
 
-                <!-- Right Column: Stationary Rock-Solid Interactive Phone Mockup -->
-                <div class="lg:col-span-7">
-                    <x-landing.hero-phone-mockup />
+                <!-- Right Column: Grounded Platform Overview (tanpa simulasi) -->
+                <div class="lg:col-span-6">
+                    <div class="sk-card-elevated space-y-4 rounded-2xl p-5 sm:p-7">
+                        <div class="flex items-center justify-between gap-3 border-b border-sk-border pb-4">
+                            <div>
+                                <p class="text-xs font-semibold tracking-wider text-[#FF8A93] uppercase">Tentang TipPingu</p>
+                                <h2 class="mt-1 text-lg font-bold text-sk-text sm:text-xl">Apa yang ada di dalam platform?</h2>
+                            </div>
+                            <span class="shrink-0 rounded-full border border-sk-red-bright/40 bg-sk-red/15 px-2.5 py-1 text-[11px] font-semibold text-[#FF8A93]">Live</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
+                                <p class="text-xs font-semibold text-sk-text">Halaman Donasi Unik</p>
+                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Setiap kreator mendapat link <span class="font-mono text-sk-text">/u/username</span> untuk menerima dukungan langsung via Midtrans.</p>
+                            </div>
+                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
+                                <p class="text-xs font-semibold text-sk-text">2 Link Overlay Terpisah</p>
+                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">URL donasi teks (<span class="font-mono text-sk-text">/overlay/{token}</span>) terpisah dari mediashare (<span class="font-mono text-sk-text">/mediashare</span>).</p>
+                            </div>
+                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
+                                <p class="text-xs font-semibold text-sk-text">Lagu &amp; Video YouTube</p>
+                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Pendukung cukup cari judul lagu YouTube atau rekam voice note tanpa perlu aplikasi tambahan.</p>
+                            </div>
+                            <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4">
+                                <p class="text-xs font-semibold text-sk-text">Ledger &amp; Payout Aman</p>
+                                <p class="mt-1 text-xs leading-relaxed text-sk-secondary">Webhook SHA-512, pencatatan saldo append-only, dan pengajuan payout dengan reservasi atomik.</p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
 
-        <!-- 2. SECTION STATISTIK -->
-        <section id="statistik" class="border-b border-sk-border/75 bg-[#0C0C0E]/95">
-            <div class="mx-auto w-full max-w-[1440px] px-4 py-12 sm:px-8 sm:py-14 lg:px-12">
-                @if ($stats['has_real_stats'])
-                    <div class="tp-reveal grid grid-cols-1 gap-5 sm:grid-cols-3">
-                        <div class="sk-card p-6">
-                            <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Kreator Terdaftar</p>
-                            <p class="mt-2 text-3xl font-extrabold tracking-tight text-sk-text sm:text-4xl">
-                                <span data-tp-counter="{{ $stats['creators_count'] }}" data-tp-format="int">0</span>
-                            </p>
-                            <p class="mt-1 text-xs text-sk-secondary">Diambil langsung dari database TipPingu</p>
-                        </div>
-                        <div class="sk-card p-6">
-                            <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Dukungan Terkirim</p>
-                            <p class="mt-2 text-3xl font-extrabold tracking-tight text-sk-text sm:text-4xl">
-                                <span data-tp-counter="{{ $stats['paid_donations_count'] }}" data-tp-format="int">0</span>
-                            </p>
-                            <p class="mt-1 text-xs text-sk-secondary">Transaksi Midtrans berstatus lunas</p>
-                        </div>
-                        <div class="sk-card p-6">
-                            <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Total Donasi Terverifikasi</p>
-                            <p class="mt-2 text-3xl font-extrabold tracking-tight text-[#FF8A93] sm:text-4xl">
-                                <span data-tp-counter="{{ (int) round($stats['total_donations_amount']) }}" data-tp-format="idr">Rp0</span>
-                            </p>
-                            <p class="mt-1 text-xs text-sk-secondary">Nilai bruto dukungan lunas di sistem</p>
-                        </div>
-                    </div>
-                @else
-                    <div class="tp-reveal grid grid-cols-1 gap-5 sm:grid-cols-3">
-                        <div class="sk-card p-6">
-                            <div class="flex items-center justify-between">
-                                <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Jumlah Kreator</p>
-                                <x-badge variant="default" size="xs">Data Langsung</x-badge>
-                            </div>
-                            <p class="mt-2 text-2xl font-bold text-sk-text">Terhubung ke Database</p>
-                            <p class="mt-1.5 text-xs leading-relaxed text-sk-secondary">
-                                Statistik jumlah kreator otomatis tampil dengan counter begitu akun kreator aktif tercatat.
-                            </p>
-                        </div>
-                        <div class="sk-card p-6">
-                            <div class="flex items-center justify-between">
-                                <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Payment Gateway</p>
-                                <x-badge variant="primary" size="xs">Midtrans</x-badge>
-                            </div>
-                            <p class="mt-2 text-2xl font-bold text-sk-text">QRIS Aktif &amp; Multi-Channel Ready</p>
-                            <p class="mt-1.5 text-xs leading-relaxed text-sk-secondary">
-                                Menggunakan Midtrans Core API dengan verifikasi signature webhook SHA-512 otomatis.
-                            </p>
-                        </div>
-                        <div class="sk-card p-6">
-                            <div class="flex items-center justify-between">
-                                <p class="text-xs font-semibold tracking-wider text-sk-muted uppercase">Transparansi Total Donasi</p>
-                                <x-badge variant="success" size="xs">Append-Only</x-badge>
-                            </div>
-                            <p class="mt-2 text-2xl font-bold text-sk-text">Ledger Terverifikasi</p>
-                            <p class="mt-1.5 text-xs leading-relaxed text-sk-secondary">
-                                Total donasi dihitung murni dari transaksi lunas tanpa angka simulasi palsu.
-                            </p>
-                        </div>
-                    </div>
-                @endif
-            </div>
-        </section>
-
-        <!-- 3. SECTION FITUR UTAMA (8 Kartu) -->
-        <section id="fitur" class="mx-auto w-full max-w-[1440px] px-4 py-16 sm:px-8 sm:py-22 lg:px-12">
+        <!-- 2. SECTION FITUR UTAMA (8 Kartu) -->
+        <section id="fitur" class="mx-auto w-full max-w-[1440px] px-4 py-12 sm:px-8 sm:py-20 lg:px-12">
             <div class="tp-reveal max-w-2xl">
                 <p class="text-xs font-semibold uppercase tracking-[0.18em] text-[#FF6B77]">Fitur Utama</p>
                 <h2 class="mt-2 text-2xl font-bold tracking-tight text-sk-text sm:text-4xl">
@@ -439,7 +401,7 @@
                         </ul>
                     </div>
                     <div class="mt-7 flex gap-2.5">
-                        <x-button variant="secondary" size="sm" href="#obs-overlay" class="w-full">Coba Simulasi Dukungan</x-button>
+                        <x-button variant="secondary" size="sm" :href="url('/register')" class="w-full">Daftar sebagai Pendukung</x-button>
                     </div>
                 </article>
 
@@ -493,10 +455,7 @@
             </div>
         </section>
 
-        <!-- 6. SECTION PREVIEW FITUR INTERAKTIF -->
-        <x-landing.interactive-preview />
-
-        <!-- 7. SECTION HUBUNGI ADMIN & FORUM PELAPORAN BUG -->
+        <!-- 6. SECTION HUBUNGI ADMIN & FORUM PELAPORAN BUG -->
         <section id="kontak-admin" class="border-b border-sk-border/80 bg-[#0B0B0E]">
             <div class="mx-auto w-full max-w-[1440px] px-4 py-16 sm:px-8 sm:py-22 lg:px-12">
                 <div class="tp-reveal max-w-2xl">
@@ -665,10 +624,9 @@
                     <h3 class="text-xs font-bold tracking-[0.16em] text-sk-text uppercase">Platform</h3>
                     <ul class="mt-4 space-y-2.5 text-sm text-sk-secondary">
                         <li><a href="#beranda" class="transition hover:text-sk-text">Beranda</a></li>
-                        <li><a href="#statistik" class="transition hover:text-sk-text">Statistik</a></li>
                         <li><a href="#fitur" class="transition hover:text-sk-text">Fitur Utama</a></li>
                         <li><a href="#cara-kerja" class="transition hover:text-sk-text">Cara Kerja</a></li>
-                        <li><a href="#obs-overlay" class="transition hover:text-sk-text">Preview &amp; Streaming Overlay</a></li>
+                        <li><a href="{{ url('/panduan-overlay') }}" class="transition hover:text-sk-text">Panduan Streaming Overlay</a></li>
                         <li><a href="#faq" class="transition hover:text-sk-text">FAQ</a></li>
                     </ul>
                 </div>
@@ -727,7 +685,7 @@
         </div>
         <x-slot:footer>
             <button type="button" class="sk-btn sk-btn-secondary px-4 py-2 text-xs sm:text-sm" data-tp-modal-close>Tutup</button>
-            <a id="tpModalCta" href="#obs-overlay" class="sk-btn sk-btn-primary px-4 py-2 text-xs sm:text-sm">Coba Sekarang</a>
+            <a id="tpModalCta" href="{{ url('/register') }}" class="sk-btn sk-btn-primary px-4 py-2 text-xs sm:text-sm">Selengkapnya</a>
         </x-slot:footer>
     </x-modal>
 
@@ -893,7 +851,7 @@
                     }, { threshold: 0.08 });
                     reveals.forEach((el) => revealObs.observe(el));
 
-                    const sectionIds = ['beranda', 'cara-kerja', 'fitur', 'peran', 'obs-overlay'];
+                    const sectionIds = ['beranda', 'cara-kerja', 'fitur', 'peran'];
                     const navLinks = document.querySelectorAll('[data-tp-nav]');
                     const mobileNavLinks = document.querySelectorAll('[data-tp-nav-mobile]');
                     const setActiveNav = (id) => {
@@ -1321,7 +1279,7 @@
                         }
                         if (modalCta) {
                             modalCta.textContent = info.ctaLabel || 'Selengkapnya';
-                            modalCta.setAttribute('href', info.ctaHref || '#obs-overlay');
+                            modalCta.setAttribute('href', info.ctaHref || '#fitur');
                         }
                         modal.hidden = false;
                         document.body.classList.add('overflow-hidden');
