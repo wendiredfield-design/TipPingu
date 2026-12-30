@@ -11,6 +11,7 @@ use App\Models\MediaAsset;
 use App\Models\User;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -31,9 +32,12 @@ class SupportAndMediaTest extends TestCase
             'services.turnstile.secret_key' => 'test-secret-key',
             'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
         ]);
-        Http::fake([
-            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
-        ]);
+        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
+        Http::fake(function (ClientRequest $request) use ($hostname) {
+            $action = str_starts_with((string) $request['response'], 'donate-') ? 'donate' : 'support_ticket';
+
+            return Http::response(['success' => true, 'action' => $action, 'hostname' => $hostname], 200);
+        });
     }
 
     public function test_cs_ticket_text_video_and_audio_with_access_control(): void
@@ -196,7 +200,7 @@ class SupportAndMediaTest extends TestCase
             'message' => 'Tonton ini ya!',
             'media_type' => 'video_link',
             'video_url' => 'https://youtu.be/dQw4w9WgXcQ',
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => 'donate-test-token',
         ])->assertCreated()
             ->assertJsonPath('media.type', 'video_link')
             ->assertJsonPath('media.video_provider', 'youtube');
@@ -213,7 +217,7 @@ class SupportAndMediaTest extends TestCase
             'media_type' => 'voice_note',
             'audio_file' => $voiceFile,
             'duration_seconds' => 8,
-            'cf-turnstile-response' => 'test-turnstile-token',
+            'cf-turnstile-response' => 'donate-test-token',
         ], ['Accept' => 'application/json'])->assertCreated()
             ->assertJsonPath('media.type', 'voice_note');
 

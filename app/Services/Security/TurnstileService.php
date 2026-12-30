@@ -29,6 +29,33 @@ class TurnstileService
     }
 
     /**
+     * @return array<int, string>
+     */
+    private function expectedHostnames(): array
+    {
+        $hosts = [];
+        $appUrl = (string) config('app.url', '');
+        $appHost = parse_url($appUrl, PHP_URL_HOST);
+        if (is_string($appHost) && $appHost !== '') {
+            $hosts[] = strtolower($appHost);
+        }
+
+        $configured = config('services.turnstile.expected_hostnames', []);
+        if (is_string($configured)) {
+            $configured = array_map('trim', explode(',', $configured));
+        }
+        if (is_array($configured)) {
+            foreach ($configured as $host) {
+                if (is_string($host) && trim($host) !== '') {
+                    $hosts[] = strtolower(trim($host));
+                }
+            }
+        }
+
+        return array_values(array_unique($hosts));
+    }
+
+    /**
      * Enforce Turnstile verification whenever:
      * - Enabled AND secret key is configured (all environments, including tests with Http::fake()), OR
      * - Running in production while enabled (fail-closed if secret key is missing).
@@ -134,10 +161,10 @@ class TurnstileService
                 ];
             }
 
-            if ($expectedAction !== null && isset($body['action']) && is_string($body['action']) && $body['action'] !== '' && $body['action'] !== $expectedAction) {
+            if ($expectedAction !== null && (! is_string($body['action'] ?? null) || ! hash_equals($expectedAction, $body['action']))) {
                 Log::warning('turnstile.action_mismatch', [
                     'expected' => $expectedAction,
-                    'received' => $body['action'],
+                    'received' => is_string($body['action'] ?? null) ? $body['action'] : null,
                     'ip' => $ip,
                 ]);
 
@@ -145,6 +172,28 @@ class TurnstileService
                     'success' => false,
                     'message' => 'Verifikasi keamanan CAPTCHA tidak sesuai untuk formulir ini.',
                     'error_codes' => ['action-mismatch'],
+                ];
+            }
+
+            $expectedHostnames = $this->expectedHostnames();
+            $hostname = $body['hostname'] ?? null;
+            if (
+                $expectedHostnames === []
+                || ! is_string($hostname)
+                || trim($hostname) === ''
+                || ! in_array(strtolower($hostname), $expectedHostnames, true)
+            ) {
+                $receivedHostname = is_string($hostname) ? strtolower($hostname) : null;
+                Log::warning('turnstile.hostname_mismatch', [
+                    'expected' => $expectedHostnames,
+                    'received' => $receivedHostname,
+                    'ip' => $ip,
+                ]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Verifikasi keamanan CAPTCHA tidak valid untuk domain ini.',
+                    'error_codes' => ['hostname-mismatch'],
                 ];
             }
 

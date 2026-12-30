@@ -1107,7 +1107,7 @@ document.getElementById('loginForm').onsubmit = async (e) => {
         await enterDashboard({ is_admin: Boolean(data.is_admin), has_creator: Boolean(data.creator), user: userInfo });
     } catch (err) {
         notify(err.message, 'error');
-        if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-login'); } catch (_) {} }
+        if (window.turnstile) { try { window.resetTurnstile('#turnstile-dash-login'); } catch (_) {} }
     }
 };
 
@@ -1122,7 +1122,7 @@ document.getElementById('registerForm').onsubmit = async (e) => {
         await enterDashboard({ is_admin: false, has_creator: true, user: null });
     } catch (err) {
         notify(err.message, 'error');
-        if (window.turnstile) { try { window.turnstile.reset('#turnstile-dash-register'); } catch (_) {} }
+        if (window.turnstile) { try { window.resetTurnstile('#turnstile-dash-register'); } catch (_) {} }
     }
 };
 
@@ -1230,7 +1230,7 @@ document.getElementById('csNewTicketForm').onsubmit = async (e) => {
         if (res.ticket?.id) await openCsTicket(res.ticket.id);
     } catch (err) {
         notify(err.message, 'error');
-        if (window.turnstile) { try { window.turnstile.reset('#turnstile-support-ticket'); } catch (_) {} }
+        if (window.turnstile) { try { window.resetTurnstile('#turnstile-support-ticket'); } catch (_) {} }
     } finally { btn.disabled = false; }
 };
 

@@ -41,6 +41,7 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
         'verify_url' => env('TURNSTILE_VERIFY_URL', 'https://challenges.cloudflare.com/turnstile/v0/siteverify'),
         'timeout' => (int) env('TURNSTILE_VERIFY_TIMEOUT', 5),
+        'expected_hostnames' => env('TURNSTILE_EXPECTED_HOSTNAMES', ''),
     ],
 
 ];

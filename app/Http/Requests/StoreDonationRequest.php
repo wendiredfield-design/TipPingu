@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Models\Creator;
+use App\Models\Donation;
 use App\Rules\TurnstileRule;
 use App\Services\Media\MediaUploadService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Contracts\Validation\Validator;
 
 class StoreDonationRequest extends FormRequest
 {
@@ -37,8 +39,46 @@ class StoreDonationRequest extends FormRequest
             'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link'],
             'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
-            'cf-turnstile-response' => [new TurnstileRule($this->ip(), 'donate')],
+            // CAPTCHA is validated in after() so a spent token is not consumed when other fields fail.
+            'cf-turnstile-response' => ['nullable', 'string', 'max:2048'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            if ($this->isPendingIdempotentReplay()) {
+                return;
+            }
+
+            $rule = new TurnstileRule($this->ip(), 'donate');
+            $rule->validate('cf-turnstile-response', $this->input('cf-turnstile-response'), function (string $message) use ($validator): void {
+                $validator->errors()->add('cf-turnstile-response', $message);
+            });
+        });
+    }
+
+    private function isPendingIdempotentReplay(): bool
+    {
+        $key = trim((string) $this->header('Idempotency-Key', ''));
+        if (! preg_match('/^[A-Za-z0-9\-_]{8,64}$/', $key)) {
+            return false;
+        }
+
+        $creatorId = Creator::where('username', $this->input('username'))->value('id');
+        $donation = Donation::where('idempotency_key', $key)->first();
+        $method = (string) ($this->input('payment_method') ?: 'qris');
+
+        return $donation !== null
+            && $donation->status->value === 'pending'
+            && $creatorId !== null
+            && $donation->creator_id === $creatorId
+            && bccomp((string) $donation->requested_amount, (string) $this->input('amount'), 2) === 0
+            && ($donation->payment_details['method'] ?? null) === $method;
     }
 
     public function messages(): array

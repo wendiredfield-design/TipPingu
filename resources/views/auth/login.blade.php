@@ -110,7 +110,7 @@
                 } catch (err) {
                     showError(err.message || 'Gagal masuk. Silakan coba lagi.');
                     if (window.turnstile) {
-                        try { window.turnstile.reset('#turnstile-login-page'); } catch (_) {}
+                        try { window.resetTurnstile('#turnstile-login-page'); } catch (_) {}
                     }
                 } finally {
                     submitBtn.disabled = false;

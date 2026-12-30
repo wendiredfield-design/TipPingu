@@ -28,7 +28,11 @@ class PasswordResetTest extends TestCase
             'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
         ]);
         Http::fake([
-            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response([
+                'success' => true,
+                'action' => 'forgot_password',
+                'hostname' => parse_url((string) config('app.url'), PHP_URL_HOST),
+            ], 200),
         ]);
     }
 

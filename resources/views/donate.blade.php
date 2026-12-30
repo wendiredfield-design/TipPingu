@@ -330,6 +330,7 @@
         let pollTimer = null;
         let countdownTimer = null;
         let idempotencyKey = null;
+        let donationSubmitting = false;
 
         let activeMediaType = 'text';
         let activePaymentMethod = 'qris';
@@ -914,12 +915,14 @@
             charCount.textContent = `0/${maxMessage}`;
             toast.hidden = true;
             if (window.turnstile) {
-                try { window.turnstile.reset('#turnstile-donate'); } catch (_) {}
+                try { window.resetTurnstile('#turnstile-donate'); } catch (_) {}
             }
         });
 
         donateForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (donationSubmitting || paymentCreated) return;
+            donationSubmitting = true;
             toast.hidden = true;
             submitBtn.disabled = true;
             submitBtn.textContent = 'Memproses pembayaran...';
@@ -937,7 +940,17 @@
                 const cardToken = await tokenizeCard();
                 if (cardToken) fd.append('card_token', cardToken);
 
-                const turnstileToken = donateForm.querySelector('[name="cf-turnstile-response"]')?.value || '';
+                const turnstileWidget = donateForm.querySelector('.cf-turnstile');
+                const turnstileWidgetId = turnstileWidget?.dataset.widgetId;
+                const turnstileToken = turnstileWidgetId && window.turnstile
+                    ? window.turnstile.getResponse(turnstileWidgetId)
+                    : '';
+                if (turnstileWidget && !turnstileToken) {
+                    const turnstileError = new Error('Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.');
+                    turnstileError.status = 422;
+                    turnstileError.errors = { 'cf-turnstile-response': [turnstileError.message] };
+                    throw turnstileError;
+                }
                 if (turnstileToken) fd.append('cf-turnstile-response', turnstileToken);
 
                 if (activeMediaType === 'video_link') {
@@ -965,8 +978,16 @@
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(' ') : 'Gagal membuat donasi.');
-                    throw new Error(msg);
+                    const fieldErrors = data.errors && typeof data.errors === 'object'
+                        ? Object.values(data.errors).flat().filter((v) => typeof v === 'string' && v.trim() !== '')
+                        : [];
+                    const msg = fieldErrors.length > 0
+                        ? fieldErrors.join(' ')
+                        : (data.message || 'Gagal membuat donasi.');
+                    const error = new Error(msg);
+                    error.status = res.status;
+                    error.errors = data.errors || null;
+                    throw error;
                 }
 
                 history.replaceState(null, '', `${location.pathname}?order=${encodeURIComponent(data.order_id)}`);
@@ -975,10 +996,16 @@
                 idempotencyKey = null;
             } catch (err) {
                 showToast(err.message || 'Terjadi kesalahan saat memproses donasi.');
-                if (window.turnstile) {
-                    try { window.turnstile.reset('#turnstile-donate'); } catch (_) {}
+                const turnstileFieldErrors = err?.errors?.['cf-turnstile-response'];
+                const shouldResetTurnstile = err?.status === undefined
+                    || err?.status >= 500
+                    || err?.status === 429
+                    || (Array.isArray(turnstileFieldErrors) && turnstileFieldErrors.length > 0);
+                if (shouldResetTurnstile && window.turnstile) {
+                    try { window.resetTurnstile('#turnstile-donate'); } catch (_) {}
                 }
             } finally {
+                donationSubmitting = false;
                 submitBtn.disabled = paymentCreated;
                 submitBtn.textContent = paymentCreated ? 'Transaksi dibuat' : 'Bayar';
             }

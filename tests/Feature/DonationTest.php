@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Mockery;
@@ -31,9 +32,19 @@ class DonationTest extends TestCase
             'services.turnstile.secret_key' => 'test-secret-key',
             'services.turnstile.verify_url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
         ]);
-        Http::fake([
-            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response(['success' => true], 200),
-        ]);
+        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
+        Http::fake(function (ClientRequest $request) use ($hostname) {
+            $token = (string) $request['response'];
+            if ($token === 'expired-turnstile-token') {
+                return Http::response(['success' => false, 'error-codes' => ['timeout-or-duplicate']], 200);
+            }
+
+            return Http::response([
+                'success' => true,
+                'action' => 'donate',
+                'hostname' => $token === 'valid-looking-token' ? 'attacker.example' : $hostname,
+            ], 200);
+        });
 
         $user = User::factory()->create();
         $this->creator = Creator::create([
@@ -49,7 +60,6 @@ class DonationTest extends TestCase
     public function test_donation_creation_fee_sanitization_and_idempotency(): void
     {
         BlockedWord::create(['creator_id' => null, 'word' => 'kasar']);
-
         $gateway = Mockery::mock(PaymentGateway::class);
         $gateway->shouldReceive('charge')
             ->once() // MUST only charge once even with duplicate Idempotency-Key!
@@ -86,6 +96,9 @@ class DonationTest extends TestCase
             'fee_amount' => 350,
             'net_amount' => 49650,
         ]);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request): bool => $request['response'] === 'test-turnstile-token'
+            && $request['secret'] === 'test-secret-key');
 
         // Status endpoint works and does NOT expose internal fee_amount/net_amount (L-1)
         $this->getJson('/api/donations/'.$first->json('order_id'))
@@ -308,6 +321,39 @@ class DonationTest extends TestCase
         ])->assertStatus(502);
 
         $this->assertDatabaseHas('donations', ['status' => 'failed']);
+    }
+
+    public function test_failed_turnstile_verification_does_not_create_a_midtrans_transaction(): void
+    {
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldNotReceive('charge');
+        $gateway->shouldNotReceive('createSnapTransaction');
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'cf-turnstile-response' => 'expired-turnstile-token',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('cf-turnstile-response');
+
+        Http::assertSent(fn ($request): bool => $request['response'] === 'expired-turnstile-token'
+            && $request['secret'] === 'test-secret-key');
+        $this->assertDatabaseCount('donations', 0);
+    }
+
+    public function test_turnstile_rejects_a_successful_token_for_an_unexpected_hostname(): void
+    {
+        $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'cf-turnstile-response' => 'valid-looking-token',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('cf-turnstile-response');
+
+        $this->assertDatabaseCount('donations', 0);
     }
 
     public function test_donation_endpoint_is_rate_limited(): void

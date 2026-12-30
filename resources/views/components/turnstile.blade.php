@@ -12,7 +12,30 @@
 @if ($enabled && $siteKey)
     @once
         @push('head')
-            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+            <script>
+                window.tipPinguTurnstileLoaded = function () {
+                    document.querySelectorAll('.cf-turnstile:not([data-widget-id])').forEach((widget) => {
+                        widget.dataset.widgetId = window.turnstile.render(widget, {
+                            sitekey: widget.dataset.sitekey,
+                            theme: widget.dataset.theme,
+                            action: widget.dataset.action,
+                            language: widget.dataset.language,
+                            retry: widget.dataset.retry,
+                            'retry-interval': widget.dataset.retryInterval,
+                            'refresh-expired': widget.dataset.refreshExpired,
+                            size: widget.dataset.size,
+                        });
+                    });
+                };
+                window.resetTurnstile = function (selector) {
+                    const widget = document.querySelector(selector);
+                    const widgetId = widget?.dataset.widgetId;
+                    if (!widgetId || !window.turnstile) return false;
+                    window.turnstile.reset(widgetId);
+                    return true;
+                };
+            </script>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=tipPinguTurnstileLoaded&amp;render=explicit" async defer></script>
         @endpush
     @endonce
 
@@ -24,6 +47,10 @@
             data-theme="dark"
             data-action="{{ $action }}"
             data-language="id"
+            data-retry="auto"
+            data-retry-interval="8000"
+            data-refresh-expired="auto"
+            data-size="flexible"
         ></div>
         @error('cf-turnstile-response')
             <p role="alert" class="text-xs text-[#FF8A93]">{{ $message }}</p>

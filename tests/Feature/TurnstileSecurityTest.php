@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Models\Creator;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -63,11 +64,12 @@ class TurnstileSecurityTest extends TestCase
 
     public function test_login_and_register_succeed_when_turnstile_passes(): void
     {
-        Http::fake([
-            'challenges.cloudflare.com/*' => Http::response([
-                'success' => true,
-            ], 200),
-        ]);
+        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
+        Http::fake(function (ClientRequest $request) use ($hostname) {
+            $action = str_starts_with((string) $request['response'], 'register-') ? 'register' : 'login';
+
+            return Http::response(['success' => true, 'action' => $action, 'hostname' => $hostname], 200);
+        });
 
         $this->postJson('/api/register', [
             'name' => 'Aman User',
@@ -75,13 +77,13 @@ class TurnstileSecurityTest extends TestCase
             'email' => 'aman@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
-            'cf-turnstile-response' => 'valid-token',
+            'cf-turnstile-response' => 'register-valid-token',
         ])->assertCreated();
 
         $this->postJson('/api/login', [
             'email' => 'aman@example.test',
             'password' => 'Password123',
-            'cf-turnstile-response' => 'valid-token',
+            'cf-turnstile-response' => 'login-valid-token',
         ])->assertOk()
             ->assertJsonStructure(['token']);
 
@@ -90,10 +92,12 @@ class TurnstileSecurityTest extends TestCase
 
     public function test_turnstile_rejects_action_mismatch(): void
     {
+        $hostname = parse_url((string) config('app.url'), PHP_URL_HOST);
         Http::fake([
             'challenges.cloudflare.com/*' => Http::response([
                 'success' => true,
                 'action' => 'some_other_form',
+                'hostname' => $hostname,
             ], 200),
         ]);
 

@@ -95,7 +95,7 @@
                 } catch (err) {
                     showError(err.message || 'Registrasi gagal. Silakan periksa kembali data Anda.');
                     if (window.turnstile) {
-                        try { window.turnstile.reset('#turnstile-register-page'); } catch (_) {}
+                        try { window.resetTurnstile('#turnstile-register-page'); } catch (_) {}
                     }
                 } finally {
                     submitBtn.disabled = false;
