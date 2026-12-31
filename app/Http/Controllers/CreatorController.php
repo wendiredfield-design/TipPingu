@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Events\DonationAlertDispatched;
+use App\Events\OverlayControlEvent;
 use App\Events\OverlayControlSkip;
 use App\Events\OverlayTestAlert;
 use App\Http\Requests\StorePayoutRequest;
+use App\Mail\PayoutNotificationMail;
+use App\Mail\WelcomeCreatorMail;
 use App\Models\Creator;
 use App\Models\User;
 use App\Rules\TurnstileRule;
 use App\Services\Payout\PayoutService;
+use App\Services\Tts\TextToSpeechService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +23,10 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
@@ -70,9 +77,9 @@ class CreatorController
         $token = $this->issueToken($user);
 
         try {
-            \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\WelcomeCreatorMail($creator));
+            Mail::to($user->email)->send(new WelcomeCreatorMail($creator));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('mail.welcome_failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+            Log::warning('mail.welcome_failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
 
         return response()->json([
@@ -137,6 +144,7 @@ class CreatorController
                 'id' => $request->user()->id,
                 'name' => $request->user()->name,
                 'email' => $request->user()->email,
+                'profile_photo_url' => $request->user()->profile_photo_url,
                 'is_admin' => (bool) $request->user()->is_admin,
             ],
             'balance' => $wallet->getBalance($creator),
@@ -245,9 +253,9 @@ class CreatorController
         }
 
         try {
-            \Illuminate\Support\Facades\Mail::to($request->user()->email)->send(new \App\Mail\PayoutNotificationMail($payout));
+            Mail::to($request->user()->email)->send(new PayoutNotificationMail($payout));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('mail.payout_failed', ['payout_id' => $payout->id, 'error' => $e->getMessage()]);
+            Log::warning('mail.payout_failed', ['payout_id' => $payout->id, 'error' => $e->getMessage()]);
         }
 
         $isAuto = $payout->status->value === 'paid';
@@ -263,18 +271,284 @@ class CreatorController
     public function skip(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);
-        $item = $creator->overlayQueues()
-            ->whereIn('state', ['playing', 'queued'])
-            ->orderByRaw("CASE WHEN state = 'playing' THEN 0 ELSE 1 END")
-            ->oldest('id')
-            ->first();
+        $targetPublicId = $request->input('queue_id');
+
+        $query = $creator->overlayQueues()->whereIn('state', ['playing', 'queued']);
+        if (is_string($targetPublicId) && $targetPublicId !== '') {
+            $item = $query->where('public_id', $targetPublicId)->first();
+        } else {
+            $item = $query
+                ->orderByRaw("CASE WHEN state = 'playing' THEN 0 ELSE 1 END")
+                ->orderByDesc('priority')
+                ->oldest('id')
+                ->first();
+        }
 
         if ($item) {
             $item->update(['state' => 'skipped']);
-            OverlayControlSkip::dispatch($creator->overlay_token, (string) $item->public_id);
+            OverlayControlSkip::dispatch((string) $creator->overlay_token, (string) $item->public_id);
+            OverlayControlEvent::dispatch((string) $creator->overlay_token, 'skip', ['id' => (string) $item->public_id]);
         }
 
-        return response()->json(['message' => 'OK']);
+        return response()->json(['message' => 'Alert dilewati.', 'skipped_id' => $item?->public_id]);
+    }
+
+    public function overlayQueue(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $items = $creator->overlayQueues()
+            ->whereHas('donation', fn ($q) => $q->where('status', 'paid'))
+            ->with(['donation.creator', 'donation.mediaAsset'])
+            ->whereIn('state', ['playing', 'queued'])
+            ->orderByRaw("CASE WHEN state = 'playing' THEN 0 ELSE 1 END")
+            ->orderBy('is_held')
+            ->orderByDesc('priority')
+            ->oldest('id')
+            ->limit(50)
+            ->get()
+            ->map(fn ($q): array => [
+                'id' => $q->public_id,
+                'donation_id' => $q->donation_id,
+                'state' => $q->state->value,
+                'priority' => (int) $q->priority,
+                'is_held' => (bool) $q->is_held,
+                'name' => $q->donation->donor_name,
+                'amount' => (int) ($q->donation->requested_amount > 0 ? $q->donation->requested_amount : $q->donation->gross_amount),
+                'message' => (string) $q->donation->message,
+                'media_type' => $q->donation->media_type ?: 'text',
+                'provider' => $q->donation->video_provider,
+                'created_at' => $q->created_at?->toIso8601String(),
+            ]);
+
+        $history = $creator->overlayQueues()
+            ->whereHas('donation', fn ($q) => $q->where('status', 'paid'))
+            ->with(['donation'])
+            ->whereIn('state', ['played', 'skipped'])
+            ->latest('updated_at')
+            ->limit(20)
+            ->get()
+            ->map(fn ($q): array => [
+                'id' => $q->public_id,
+                'donation_id' => $q->donation_id,
+                'state' => $q->state->value,
+                'name' => $q->donation->donor_name,
+                'amount' => (int) ($q->donation->requested_amount > 0 ? $q->donation->requested_amount : $q->donation->gross_amount),
+                'media_type' => $q->donation->media_type ?: 'text',
+                'played_at' => $q->played_at?->toIso8601String(),
+                'updated_at' => $q->updated_at?->toIso8601String(),
+            ]);
+
+        return response()->json([
+            'control_state' => $creator->alertControlState(),
+            'tts_settings' => $creator->ttsSettings(),
+            'tts_providers' => app(TextToSpeechService::class)->providerStatus(),
+            'playing' => $items->firstWhere('state', 'playing'),
+            'queue' => $items->where('state', 'queued')->values(),
+            'history' => $history->values(),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function updateControlState(Request $request, string $action): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $state = $creator->alertControlState();
+
+        switch ($action) {
+            case 'pause':
+                $state['paused'] = true;
+                $message = 'Pemutaran alert dijeda.';
+                break;
+            case 'resume':
+                $state['paused'] = false;
+                $state['stopped'] = false;
+                $message = 'Pemutaran alert dilanjutkan.';
+                break;
+            case 'stop':
+                $state['stopped'] = true;
+                $state['paused'] = false;
+                $message = 'Alert yang berjalan dihentikan.';
+                break;
+            case 'mute':
+                $state['muted'] = true;
+                $message = 'Suara alert dibisukan.';
+                break;
+            case 'unmute':
+                $state['muted'] = false;
+                $message = 'Suara alert diaktifkan.';
+                break;
+            default:
+                abort(404);
+        }
+
+        $creator->forceFill(['alert_control_state' => $state])->save();
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, $action, ['control_state' => $state]);
+
+        return response()->json([
+            'message' => $message,
+            'control_state' => $state,
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function clearOverlayQueue(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $count = $creator->overlayQueues()
+            ->whereIn('state', ['queued', 'playing'])
+            ->update(['state' => 'skipped']);
+
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, 'clear_queue', ['cleared_count' => $count]);
+
+        return response()->json([
+            'message' => "Antrean alert dikosongkan ({$count} alert dilewati). Riwayat donasi tetap aman.",
+            'cleared_count' => $count,
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function replayLast(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $donation = $creator->donations()->where('status', 'paid')->latest('id')->first();
+        abort_unless($donation !== null, 404, 'Belum ada donasi berhasil untuk diputar ulang.');
+
+        return $this->replay($request, (int) $donation->id);
+    }
+
+    public function setQueuePriority(Request $request, string $publicId): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $data = $request->validate(['priority' => ['required', 'integer', 'min:0', 'max:100']]);
+        $item = $creator->overlayQueues()->where('public_id', $publicId)->firstOrFail();
+        $item->update(['priority' => (int) $data['priority']]);
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, 'queue_updated');
+
+        return response()->json(['message' => 'Prioritas antrean diperbarui.', 'priority' => (int) $item->priority]);
+    }
+
+    public function toggleQueueHold(Request $request, string $publicId): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $item = $creator->overlayQueues()->where('public_id', $publicId)->firstOrFail();
+        $held = $request->has('is_held') ? $request->boolean('is_held') : ! $item->is_held;
+        $item->update(['is_held' => $held]);
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, 'queue_updated');
+
+        return response()->json([
+            'message' => $held ? 'Alert ditunda dari antrean aktif.' : 'Alert dikembalikan ke antrean aktif.',
+            'is_held' => $held,
+        ]);
+    }
+
+    public function removeFromQueue(Request $request, string $publicId): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $item = $creator->overlayQueues()->where('public_id', $publicId)->firstOrFail();
+        $item->update(['state' => 'skipped']);
+        OverlayControlSkip::dispatch((string) $creator->overlay_token, (string) $item->public_id);
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, 'skip', ['id' => (string) $item->public_id]);
+
+        return response()->json(['message' => 'Alert dihapus dari antrean tanpa menghapus transaksi.']);
+    }
+
+    public function updateAlertPreferences(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $data = $request->validate([
+            'tts_enabled' => ['sometimes', 'boolean'],
+            'tts_settings' => ['sometimes', 'array'],
+            'tts_settings.provider' => ['sometimes', 'in:auto,google_cloud,azure,elevenlabs,google_translate,browser'],
+            'tts_settings.voice_gender' => ['sometimes', 'in:female,male'],
+            'tts_settings.language' => ['sometimes', 'string', 'max:16'],
+            'tts_settings.rate' => ['sometimes', 'numeric', 'min:0.5', 'max:2.0'],
+            'tts_settings.pitch' => ['sometimes', 'numeric', 'min:-10', 'max:10'],
+            'tts_settings.volume' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'tts_settings.max_length' => ['sometimes', 'integer', 'min:20', 'max:500'],
+            'control_state' => ['sometimes', 'array'],
+            'control_state.autoplay' => ['sometimes', 'boolean'],
+            'control_state.video_enabled' => ['sometimes', 'boolean'],
+            'control_state.audio_enabled' => ['sometimes', 'boolean'],
+            'control_state.image_enabled' => ['sometimes', 'boolean'],
+            'control_state.social_enabled' => ['sometimes', 'boolean'],
+            'control_state.max_media_duration' => ['sometimes', 'integer', 'min:5', 'max:1800'],
+            'control_state.show_without_message' => ['sometimes', 'boolean'],
+            'control_state.show_with_message' => ['sometimes', 'boolean'],
+            'control_state.filter_min_amount' => ['sometimes', 'integer', 'min:0', 'max:10000000'],
+            'control_state.filter_max_amount' => ['sometimes', 'integer', 'min:1000', 'max:10000000'],
+            'control_state.filter_media_types' => ['sometimes', 'array'],
+            'control_state.filter_media_types.*' => ['string', 'in:text,video_link,music,voice_note,audio,image,video_upload,link'],
+        ]);
+
+        if (array_key_exists('tts_enabled', $data)) {
+            $creator->tts_enabled = (bool) $data['tts_enabled'];
+        }
+        if (isset($data['tts_settings'])) {
+            $creator->tts_settings = array_replace($creator->ttsSettings(), $data['tts_settings']);
+        }
+        if (isset($data['control_state'])) {
+            $creator->alert_control_state = array_replace($creator->alertControlState(), $data['control_state']);
+        }
+        $creator->save();
+
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, 'preferences_updated', [
+            'control_state' => $creator->alertControlState(),
+            'tts_settings' => $creator->ttsSettings(),
+        ]);
+
+        return response()->json([
+            'message' => 'Pengaturan Control Center & TTS berhasil disimpan.',
+            'tts_enabled' => (bool) $creator->tts_enabled,
+            'tts_settings' => $creator->ttsSettings(),
+            'control_state' => $creator->alertControlState(),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function testOverlayTts(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $settings = $creator->overlaySettings();
+        abort_unless($settings['enabled'], 409, 'Aktifkan overlay sebelum mengirim test TTS.');
+
+        $alert = [
+            'id' => 'test-tts-'.(string) Str::uuid(),
+            'name' => 'Penguji Suara',
+            'amount' => 10000,
+            'message' => 'Semangat terus untuk kontennya! Semoga sukses selalu!',
+            'tts' => true,
+            'media_type' => 'text',
+            'is_test' => true,
+        ];
+        Cache::put('overlay:test-alert:'.hash('sha256', (string) $creator->overlay_token), $alert, now()->addSeconds(30));
+        OverlayTestAlert::dispatch((string) $creator->overlay_token, $alert);
+
+        return response()->json(['message' => 'Test TTS dikirim ke overlay.'], 202);
+    }
+
+    public function testOverlayMedia(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $settings = $creator->overlaySettings();
+        abort_unless($settings['enabled'], 409, 'Aktifkan overlay sebelum mengirim test media.');
+
+        $alert = [
+            'id' => 'test-media-'.(string) Str::uuid(),
+            'name' => 'Penguji Media',
+            'amount' => 15000,
+            'message' => 'Ini adalah uji coba tampilan mediashare di overlay!',
+            'tts' => false,
+            'media_type' => 'video_link',
+            'play_duration' => 15,
+            'video_start_seconds' => 0,
+            'media' => [
+                'url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                'embed_url' => 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+                'provider' => 'youtube',
+                'start_seconds' => 0,
+            ],
+            'is_test' => true,
+        ];
+        Cache::put('overlay:test-alert:'.hash('sha256', (string) $creator->overlay_token), $alert, now()->addSeconds(30));
+        OverlayTestAlert::dispatch((string) $creator->overlay_token, $alert);
+
+        return response()->json(['message' => 'Test media dikirim ke overlay.'], 202);
     }
 
     public function overlaySettings(Request $request): JsonResponse
@@ -409,30 +683,54 @@ class CreatorController
 
     public function updateAvatar(Request $request): JsonResponse
     {
-        $creator = $this->requireCreator($request);
+        $user = $request->user();
+        $creator = $user->creator;
 
         $request->validate([
-            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        $disk = \Illuminate\Support\Facades\Storage::disk('public');
-        $oldPath = $creator->avatar_path;
+        $disk = Storage::disk('public');
+        $oldUserPath = $user->profile_photo_path;
+        $oldCreatorPath = $creator?->avatar_path;
         $newPath = $request->file('avatar')->store('avatars', 'public');
+        if (! is_string($newPath) || $newPath === '' || ! $disk->exists($newPath)) {
+            return response()->json([
+                'message' => 'Gagal menyimpan file foto profil ke storage server.',
+            ], 500);
+        }
 
-        $creator->update(['avatar_path' => $newPath]);
+        DB::transaction(function () use ($user, $creator, $newPath): void {
+            $user->forceFill(['profile_photo_path' => $newPath])->save();
+            if ($creator !== null) {
+                $creator->update(['avatar_path' => $newPath]);
+            }
+        });
 
-        if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath) {
-            try {
-                $disk->delete($oldPath);
-            } catch (\Throwable) {
-                // Ignore cleanup failure
+        foreach (array_unique(array_filter([$oldUserPath, $oldCreatorPath])) as $oldPath) {
+            if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath) {
+                try {
+                    $disk->delete($oldPath);
+                } catch (\Throwable) {
+                    // Ignore cleanup failure
+                }
             }
         }
 
+        $freshUser = $user->fresh();
+        $freshCreator = $creator?->fresh();
+
         return response()->json([
             'message' => 'Foto profil berhasil diperbarui.',
-            'avatar_url' => $creator->fresh()->avatar_url,
-            'creator' => $this->formatCreator($creator->fresh()),
+            'avatar_url' => $freshUser->profile_photo_url,
+            'user' => [
+                'id' => $freshUser->id,
+                'name' => $freshUser->name,
+                'email' => $freshUser->email,
+                'profile_photo_url' => $freshUser->profile_photo_url,
+                'is_admin' => (bool) $freshUser->is_admin,
+            ],
+            'creator' => $freshCreator ? $this->formatCreator($freshCreator) : null,
         ]);
     }
 

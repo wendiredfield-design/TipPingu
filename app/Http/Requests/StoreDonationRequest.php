@@ -36,10 +36,11 @@ class StoreDonationRequest extends FormRequest
             'payment_method' => ['required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
             'card_token' => ['required_if:payment_method,credit_card', 'nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
-            'media_type' => ['nullable', 'in:text,video_link,music,voice_note,audio'],
-            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music'],
+            'media_type' => ['nullable', 'in:text,video_link,music,voice_note,audio,image,video_upload,link'],
+            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music,link'],
             'video_start_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
             'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
+            'media_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,image,video_upload'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
             // CAPTCHA is validated in after() so a spent token is not consumed when other fields fail.
             'cf-turnstile-response' => ['nullable', 'string', 'max:2048'],
@@ -85,7 +86,7 @@ class StoreDonationRequest extends FormRequest
                 if ((int) $this->input('amount') < $musicPrice) {
                     $validator->errors()->add('amount', 'Minimal donasi untuk 1 request musik full durasi adalah Rp'.number_format($musicPrice, 0, ',', '.').'.');
                 }
-            } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio'], true)) {
+            } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
                 if (! ($creator->mediashare_enabled ?? true)) {
                     $validator->errors()->add('media_type', 'Mediashare sedang dinonaktifkan oleh kreator.');
 
@@ -133,6 +134,8 @@ class StoreDonationRequest extends FormRequest
             'video_url.required_if' => 'Masukkan link video atau pilih lagu dari hasil pencarian YouTube terlebih dahulu.',
             'audio_file.required_if' => 'Pilih atau rekam file audio/voice note terlebih dahulu.',
             'audio_file.max' => 'Ukuran file audio melebihi batas maksimal yang diizinkan.',
+            'media_file.required_if' => 'Pilih file gambar atau video terlebih dahulu.',
+            'media_file.max' => 'Ukuran file media melebihi batas maksimal yang diizinkan.',
         ];
     }
 }

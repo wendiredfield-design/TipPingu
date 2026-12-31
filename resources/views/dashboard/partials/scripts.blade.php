@@ -312,7 +312,24 @@ function updateNavbarProfile() {
     if (!currentUser) { box.hidden = true; return; }
     box.hidden = false;
     const name = creatorInfo?.display_name || currentUser.name || 'Pengguna';
-    document.getElementById('skNavAvatar').textContent = name.charAt(0).toUpperCase();
+    const navAvatarFallback = document.getElementById('skNavAvatar');
+    const navAvatarImg = document.getElementById('skNavAvatarImg');
+    if (navAvatarFallback) navAvatarFallback.textContent = name.charAt(0).toUpperCase();
+    if (navAvatarImg && navAvatarFallback) {
+        const navPhotoUrl = creatorInfo?.avatar_url || currentUser?.profile_photo_url || null;
+        if (navPhotoUrl) {
+            navAvatarImg.onerror = () => {
+                navAvatarImg.hidden = true;
+                navAvatarFallback.hidden = false;
+            };
+            navAvatarImg.src = navPhotoUrl;
+            navAvatarImg.hidden = false;
+            navAvatarFallback.hidden = true;
+        } else {
+            navAvatarImg.hidden = true;
+            navAvatarFallback.hidden = false;
+        }
+    }
     document.getElementById('skNavName').textContent = name;
     document.getElementById('skNavEmail').textContent = currentUser.email || '';
     document.getElementById('skNavRole').textContent = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Admin') : (hasCreator ? 'Kreator' : 'Pengguna');
@@ -365,6 +382,7 @@ function switchTab(tab) {
     if (tab === 'settings') populateSettingsForm();
     if (tab === 'overlay') {
         loadOverlaySettings();
+        loadControlCenterQueue();
         startOverlayHealthPolling();
     } else {
         clearInterval(overlayHealthInterval);
@@ -1124,8 +1142,13 @@ function populateProfileForm() {
     const avatarUploadWrap = document.getElementById('profileAvatarUploadWrap');
     if (avatarFallback) avatarFallback.textContent = display.charAt(0).toUpperCase() || '?';
     if (avatarImg && avatarFallback) {
-        if (creatorInfo?.avatar_url) {
-            avatarImg.src = creatorInfo.avatar_url;
+        const photoUrl = creatorInfo?.avatar_url || currentUser?.profile_photo_url || null;
+        if (photoUrl) {
+            avatarImg.onerror = () => {
+                avatarImg.hidden = true;
+                avatarFallback.hidden = false;
+            };
+            avatarImg.src = photoUrl;
             avatarImg.hidden = false;
             avatarFallback.hidden = true;
         } else {
@@ -1133,7 +1156,7 @@ function populateProfileForm() {
             avatarFallback.hidden = false;
         }
     }
-    if (avatarUploadWrap) avatarUploadWrap.hidden = !hasCreator;
+    if (avatarUploadWrap) avatarUploadWrap.hidden = false;
     document.getElementById('profileCardName').textContent = display;
     document.getElementById('profileCardEmail').textContent = currentUser.email || '-';
     const roleLabel = isAdmin ? (hasCreator ? 'Admin & Kreator' : 'Administrator') : (hasCreator ? 'Kreator' : 'User / Pendukung');
@@ -1428,9 +1451,258 @@ if (copyMusicBtn) {
     };
 }
 document.getElementById('skipBtn').onclick = async () => {
-    try { await api('creator/overlay/skip', { method: 'POST' }); notify('Perintah skip dikirim.', 'success'); }
+    try { await api('creator/overlay/skip', { method: 'POST' }); notify('Perintah skip dikirim.', 'success'); loadControlCenterQueue(); }
     catch (err) { notify(err.message, 'error'); }
 };
+
+// ===== DONATION ALERT CONTROL CENTER =====
+let ccControlState = { paused: false, muted: false, stopped: false };
+let ccClearArmed = false;
+let ccClearTimer = null;
+
+function renderControlStateBadges(state) {
+    ccControlState = { ...ccControlState, ...(state || {}) };
+    const badge = document.getElementById('ccStatusBadge');
+    const muteBadge = document.getElementById('ccMuteBadge');
+    const muteBtn = document.getElementById('ccMuteToggleBtn');
+    if (badge) {
+        if (ccControlState.stopped) {
+            badge.textContent = 'Dihentikan';
+            badge.className = 'inline-flex items-center rounded-full border border-sk-danger/50 bg-sk-red/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#FF8A93]';
+        } else if (ccControlState.paused) {
+            badge.textContent = 'Dijeda (Paused)';
+            badge.className = 'inline-flex items-center rounded-full border border-sk-pending/50 bg-sk-pending/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#FDE047]';
+        } else {
+            badge.textContent = 'Aktif';
+            badge.className = 'inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300';
+        }
+    }
+    if (muteBadge) muteBadge.hidden = !ccControlState.muted;
+    if (muteBtn) muteBtn.textContent = ccControlState.muted ? 'Unmute' : 'Mute';
+}
+
+async function loadControlCenterQueue() {
+    if (!hasCreator || !token) return;
+    try {
+        const d = await api('creator/overlay/queue');
+        renderControlStateBadges(d.control_state);
+
+        const provWrap = document.getElementById('ccProviderStatus');
+        if (provWrap && d.tts_providers) {
+            provWrap.replaceChildren(...Object.values(d.tts_providers).map((p) => {
+                const span = document.createElement('span');
+                span.className = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ' + (p.configured
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                    : 'border-sk-border bg-sk-bg text-sk-muted');
+                span.textContent = `${p.configured ? '●' : '○'} ${p.label}`;
+                return span;
+            }));
+        }
+
+        if (d.tts_settings) {
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+            setVal('ccTtsProvider', d.tts_settings.provider || 'auto');
+            setVal('ccTtsGender', d.tts_settings.voice_gender || 'female');
+            setVal('ccTtsRate', d.tts_settings.rate ?? 0.96);
+            setVal('ccTtsMaxLen', d.tts_settings.max_length ?? 200);
+            const rLabel = document.getElementById('ccTtsRateLabel');
+            if (rLabel) rLabel.textContent = Number(d.tts_settings.rate ?? 0.96).toFixed(2);
+        }
+        if (d.control_state) {
+            const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+            setChk('ccVideoEnabled', d.control_state.video_enabled ?? true);
+            setChk('ccAudioEnabled', d.control_state.audio_enabled ?? true);
+            setChk('ccImageEnabled', d.control_state.image_enabled ?? true);
+            setChk('ccSocialEnabled', d.control_state.social_enabled ?? true);
+            setChk('ccShowNoMsg', d.control_state.show_without_message ?? true);
+            setChk('ccShowWithMsg', d.control_state.show_with_message ?? true);
+        }
+        const ttsEn = document.getElementById('ccTtsEnabled');
+        if (ttsEn && creatorInfo) ttsEn.checked = Boolean(creatorInfo.tts_enabled);
+
+        const playingBox = document.getElementById('ccPlayingBox');
+        if (playingBox) {
+            playingBox.replaceChildren();
+            if (!d.playing) {
+                playingBox.textContent = 'Belum ada alert aktif.';
+            } else {
+                const title = document.createElement('p');
+                title.className = 'font-semibold text-sk-text';
+                title.textContent = `${d.playing.name} • ${fmtRp(d.playing.amount)} (${d.playing.media_type})`;
+                const msg = document.createElement('p');
+                msg.className = 'mt-1 text-sk-secondary';
+                msg.textContent = d.playing.message || '(tanpa pesan)';
+                playingBox.append(title, msg);
+            }
+        }
+
+        const qList = document.getElementById('ccQueueList');
+        const qCount = document.getElementById('ccQueueCount');
+        const items = Array.isArray(d.queue) ? d.queue : [];
+        if (qCount) qCount.textContent = `${items.length} item`;
+        if (qList) {
+            qList.replaceChildren();
+            if (!items.length) {
+                qList.textContent = 'Antrean kosong.';
+            } else {
+                items.forEach((item) => {
+                    const row = document.createElement('div');
+                    row.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sk-border bg-sk-card p-2.5';
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+                    const t = document.createElement('p');
+                    t.className = 'truncate font-semibold text-sk-text';
+                    t.textContent = `${item.is_held ? '[DITUNDA] ' : ''}${item.priority > 0 ? `[P${item.priority}] ` : ''}${item.name} • ${fmtRp(item.amount)}`;
+                    const s = document.createElement('p');
+                    s.className = 'truncate text-[11px] text-sk-muted';
+                    s.textContent = `${item.media_type}${item.provider ? ` (${item.provider})` : ''} • ${item.message || 'tanpa pesan'}`;
+                    info.append(t, s);
+
+                    const btns = document.createElement('div');
+                    btns.className = 'flex flex-wrap gap-1';
+                    const mkBtn = (label, cls, fn) => {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = `sk-btn px-2 py-1 text-[10px] ${cls}`;
+                        b.textContent = label;
+                        b.onclick = fn;
+                        return b;
+                    };
+                    btns.append(
+                        mkBtn(item.is_held ? 'Lepas' : 'Tunda', 'sk-btn-secondary', async () => {
+                            await api(`creator/overlay/queue/${encodeURIComponent(item.id)}/hold`, { method: 'POST', body: JSON.stringify({ is_held: !item.is_held }) });
+                            loadControlCenterQueue();
+                        }),
+                        mkBtn('Prioritas+', 'sk-btn-secondary', async () => {
+                            await api(`creator/overlay/queue/${encodeURIComponent(item.id)}/priority`, { method: 'POST', body: JSON.stringify({ priority: Math.min(100, (item.priority || 0) + 10) }) });
+                            loadControlCenterQueue();
+                        }),
+                        mkBtn('Skip', 'sk-btn-danger', async () => {
+                            await api(`creator/overlay/queue/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+                            loadControlCenterQueue();
+                        }),
+                    );
+                    row.append(info, btns);
+                    qList.appendChild(row);
+                });
+            }
+        }
+
+        const hList = document.getElementById('ccHistoryList');
+        const history = Array.isArray(d.history) ? d.history : [];
+        if (hList) {
+            hList.replaceChildren();
+            if (!history.length) {
+                hList.textContent = 'Belum ada riwayat alert.';
+            } else {
+                history.forEach((h) => {
+                    const p = document.createElement('div');
+                    p.className = 'flex items-center justify-between gap-2 rounded-lg bg-sk-card/60 px-2.5 py-1.5';
+                    const lbl = document.createElement('span');
+                    lbl.textContent = `${h.name} • ${fmtRp(h.amount)} (${h.media_type}) — ${h.state}`;
+                    const replay = document.createElement('button');
+                    replay.type = 'button';
+                    replay.className = 'text-[11px] font-semibold text-[#FF8A93] hover:underline';
+                    replay.textContent = 'Replay';
+                    replay.onclick = async () => {
+                        await api(`creator/overlay/replay/${h.donation_id}`, { method: 'POST' });
+                        notify('Alert diputar ulang.', 'success');
+                        loadControlCenterQueue();
+                    };
+                    p.append(lbl, replay);
+                    hList.appendChild(p);
+                });
+            }
+        }
+    } catch (_) {}
+}
+
+document.getElementById('ccRefreshQueueBtn')?.addEventListener('click', loadControlCenterQueue);
+document.getElementById('ccTtsRate')?.addEventListener('input', (e) => {
+    const lbl = document.getElementById('ccTtsRateLabel');
+    if (lbl) lbl.textContent = Number(e.target.value || 0.96).toFixed(2);
+});
+['pause', 'resume', 'stop'].forEach((act) => {
+    const id = `cc${act.charAt(0).toUpperCase()}${act.slice(1)}Btn`;
+    document.getElementById(id)?.addEventListener('click', async () => {
+        try {
+            const res = await api(`creator/overlay/${act}`, { method: 'POST' });
+            renderControlStateBadges(res.control_state);
+            notify(res.message, 'success');
+        } catch (err) { notify(err.message, 'error'); }
+    });
+});
+document.getElementById('ccMuteToggleBtn')?.addEventListener('click', async () => {
+    const act = ccControlState.muted ? 'unmute' : 'mute';
+    try {
+        const res = await api(`creator/overlay/${act}`, { method: 'POST' });
+        renderControlStateBadges(res.control_state);
+        notify(res.message, 'success');
+    } catch (err) { notify(err.message, 'error'); }
+});
+document.getElementById('ccReplayLastBtn')?.addEventListener('click', async () => {
+    try {
+        await api('creator/overlay/replay-last', { method: 'POST' });
+        notify('Alert terakhir diputar ulang.', 'success');
+        loadControlCenterQueue();
+    } catch (err) { notify(err.message, 'error'); }
+});
+document.getElementById('ccClearQueueBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (!ccClearArmed) {
+        ccClearArmed = true;
+        btn.textContent = 'Konfirmasi Kosongkan?';
+        ccClearTimer = setTimeout(() => { ccClearArmed = false; btn.textContent = 'Clear Queue'; }, 5000);
+        return;
+    }
+    ccClearArmed = false;
+    clearTimeout(ccClearTimer);
+    btn.textContent = 'Clear Queue';
+    try {
+        const res = await api('creator/overlay/clear-queue', { method: 'POST' });
+        notify(res.message, 'success');
+        loadControlCenterQueue();
+    } catch (err) { notify(err.message, 'error'); }
+});
+document.getElementById('ccTestTtsBtn')?.addEventListener('click', async () => {
+    try {
+        const res = await api('creator/overlay/test-tts', { method: 'POST' });
+        notify(res.message, 'success');
+    } catch (err) { notify(err.message, 'error'); }
+});
+document.getElementById('ccTestMediaBtn')?.addEventListener('click', async () => {
+    try {
+        const res = await api('creator/overlay/test-media', { method: 'POST' });
+        notify(res.message, 'success');
+    } catch (err) { notify(err.message, 'error'); }
+});
+document.getElementById('ccPreferencesForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+        const res = await api('creator/overlay/preferences', {
+            method: 'PATCH',
+            body: JSON.stringify({
+                tts_enabled: document.getElementById('ccTtsEnabled')?.checked ?? true,
+                tts_settings: {
+                    provider: document.getElementById('ccTtsProvider')?.value || 'auto',
+                    voice_gender: document.getElementById('ccTtsGender')?.value || 'female',
+                    rate: Number(document.getElementById('ccTtsRate')?.value || 0.96),
+                    max_length: Number(document.getElementById('ccTtsMaxLen')?.value || 200),
+                },
+                control_state: {
+                    video_enabled: document.getElementById('ccVideoEnabled')?.checked ?? true,
+                    audio_enabled: document.getElementById('ccAudioEnabled')?.checked ?? true,
+                    image_enabled: document.getElementById('ccImageEnabled')?.checked ?? true,
+                    social_enabled: document.getElementById('ccSocialEnabled')?.checked ?? true,
+                    show_without_message: document.getElementById('ccShowNoMsg')?.checked ?? true,
+                    show_with_message: document.getElementById('ccShowWithMsg')?.checked ?? true,
+                },
+            }),
+        });
+        if (creatorInfo) creatorInfo.tts_enabled = res.tts_enabled;
+        notify(res.message, 'success');
+    } catch (err) { notify(err.message, 'error'); }
+});
 document.getElementById('regenBtn').onclick = async (e) => {
     const btn = e.currentTarget;
     if (!regenArmed) {
@@ -1670,8 +1942,8 @@ document.getElementById('profileAvatarInput')?.addEventListener('change', async 
     const file = e.target.files?.[0];
     if (!file) return;
     const statusEl = document.getElementById('profileAvatarStatus');
-    if (file.size > 2 * 1024 * 1024) {
-        notify('Ukuran foto maksimal 2 MB.', 'error');
+    if (file.size > 5 * 1024 * 1024) {
+        notify('Ukuran foto maksimal 5 MB.', 'error');
         e.target.value = '';
         return;
     }
@@ -1679,7 +1951,7 @@ document.getElementById('profileAvatarInput')?.addEventListener('change', async 
     try {
         const fd = new FormData();
         fd.append('avatar', file);
-        const res = await fetch('/api/creator/profile/avatar', {
+        const res = await fetch('/api/profile/photo', {
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${token}`,
@@ -1689,8 +1961,13 @@ document.getElementById('profileAvatarInput')?.addEventListener('change', async 
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.message || 'Gagal mengunggah foto profil.');
+        if (data.user) currentUser = data.user;
         if (data.creator) creatorInfo = data.creator;
+        const freshUrl = data.avatar_url ? `${data.avatar_url}${data.avatar_url.includes('?') ? '&' : '?'}v=${Date.now()}` : null;
+        if (creatorInfo && freshUrl) creatorInfo.avatar_url = freshUrl;
+        if (currentUser && freshUrl) currentUser.profile_photo_url = freshUrl;
         populateProfileForm();
+        updateNavbarProfile();
         if (statusEl) statusEl.textContent = 'Foto profil berhasil diperbarui!';
         notify(data.message || 'Foto profil diperbarui.', 'success');
     } catch (err) {

@@ -34,7 +34,8 @@
 
             @if ($dynamicProfile)
                 <div id="skNavProfile" hidden class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-2.5 py-1.5 sm:px-3">
-                    <span id="skNavAvatar" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">?</span>
+                    <span id="skNavAvatar" class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">?</span>
+                    <img id="skNavAvatarImg" src="" alt="" hidden class="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-sk-red-bright/50">
                     <div class="hidden min-w-0 sm:block">
                         <div class="flex items-center gap-2">
                             <span id="skNavName" class="max-w-[140px] truncate text-xs font-semibold text-sk-text"></span>

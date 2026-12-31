@@ -12,7 +12,10 @@
     <main class="mx-auto max-w-2xl px-4 py-8 sm:py-12">
         <header class="mb-7 text-center">
             @if ($creator->avatar_url)
-                <img src="{{ $creator->avatar_url }}" alt="{{ $creator->display_name }}" class="mx-auto mb-3.5 h-20 w-20 rounded-2xl object-cover ring-2 ring-sk-red-bright/50 shadow-lg shadow-sk-red/20">
+                <img src="{{ $creator->avatar_url }}" alt="{{ $creator->display_name }}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" class="mx-auto mb-3.5 h-20 w-20 rounded-2xl object-cover ring-2 ring-sk-red-bright/50 shadow-lg shadow-sk-red/20">
+                <div style="display:none" class="sk-gradient-bg mx-auto mb-3.5 h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-sk-text ring-1 ring-white/15">
+                    {{ mb_strtoupper(mb_substr($creator->display_name, 0, 1)) }}
+                </div>
             @else
                 <div class="sk-gradient-bg mx-auto mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-sk-text ring-1 ring-white/15">
                     {{ mb_strtoupper(mb_substr($creator->display_name, 0, 1)) }}
@@ -100,13 +103,13 @@
                 <div>
                     <label class="mb-2 block text-sm font-medium text-sk-secondary">Jenis Dukungan Media</label>
                     <input type="hidden" id="mediaTypeInput" name="media_type" value="text">
-                    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-sk-border bg-sk-bg p-1 sm:grid-cols-5" role="tablist" aria-label="Jenis media dukungan">
+                    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-sk-border bg-sk-bg p-1 sm:grid-cols-4" role="tablist" aria-label="Jenis media dukungan">
                         <button type="button" role="tab" data-media-tab="text" aria-selected="true" class="media-tab sk-btn sk-btn-primary px-2 py-2 text-xs">
                             Teks
                         </button>
                         @if ($creator->mediashare_enabled ?? true)
                             <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                                Mediashare
+                                Link / Embed
                             </button>
                         @endif
                         @if ($creator->music_enabled ?? true)
@@ -120,6 +123,12 @@
                             </button>
                             <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
                                 Audio
+                            </button>
+                            <button type="button" role="tab" data-media-tab="image" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Gambar / GIF
+                            </button>
+                            <button type="button" role="tab" data-media-tab="video_upload" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
+                                Upload Video
                             </button>
                         @endif
                     </div>
@@ -144,7 +153,7 @@
                         <p id="msDurationSub" class="mt-0.5 text-[11px] text-sk-secondary">Ubah nominal di atas untuk menambah atau mengurangi durasi tayang.</p>
                     </div>
                     <div>
-                        <label for="videoUrlInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Tempel link video dari platform manapun (YouTube, TikTok, Instagram, Twitch, Vimeo, Facebook, Dailymotion, Streamable, X, atau link MP4/WebM)</label>
+                        <label for="videoUrlInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Tempel link media dari platform manapun (TikTok, Instagram, YouTube, Shorts, Facebook, X, Twitch, Vimeo, Dailymotion, Spotify, SoundCloud, Apple Music, MP4/WebM, MP3, Gambar/GIF, atau link publik)</label>
                         <input id="videoUrlInput" name="video_url" type="url" maxlength="500"
                                placeholder="https://www.tiktok.com/@.../video/... atau https://www.instagram.com/reel/... atau link lainnya"
                                class="sk-input text-xs">
@@ -264,6 +273,38 @@
                     </div>
                 </div>
 
+                <!-- Image / GIF Upload Panel -->
+                <div id="panelImage" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                    <div>
+                        <label for="imageFileInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Unggah Gambar / GIF (JPG, JPEG, PNG, WebP, GIF — maks 5 MB)</label>
+                        <input id="imageFileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/*"
+                               class="sk-input cursor-pointer text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-sk-red file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sk-text hover:file:bg-sk-red-bright">
+                    </div>
+                    <div id="imagePreviewWrap" hidden class="space-y-2 rounded-xl border border-sk-border bg-sk-card p-3">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                            <span id="imageFileMeta" class="truncate font-medium text-sk-text"></span>
+                            <button type="button" id="imageClearBtn" class="shrink-0 text-[#FF8A93] hover:underline">Hapus</button>
+                        </div>
+                        <img id="imagePreviewEl" alt="Preview gambar" class="mx-auto max-h-60 rounded-lg object-contain">
+                    </div>
+                </div>
+
+                <!-- Video Upload Panel -->
+                <div id="panelVideoUpload" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                    <div>
+                        <label for="videoUploadFileInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Unggah Video Singkat (MP4, WebM, MOV, OGV — maks {{ round((int) config('donation.media_max_kb', 10240) / 1024, 1) }} MB)</label>
+                        <input id="videoUploadFileInput" type="file" accept=".mp4,.webm,.mov,.ogv,video/*"
+                               class="sk-input cursor-pointer text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-sk-red file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sk-text hover:file:bg-sk-red-bright">
+                    </div>
+                    <div id="videoUploadPreviewWrap" hidden class="space-y-2 rounded-xl border border-sk-border bg-sk-card p-3">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                            <span id="videoUploadFileMeta" class="truncate font-medium text-sk-text"></span>
+                            <button type="button" id="videoUploadClearBtn" class="shrink-0 text-[#FF8A93] hover:underline">Hapus</button>
+                        </div>
+                        <video id="videoUploadPreviewEl" controls playsinline class="max-h-60 w-full rounded-lg bg-black"></video>
+                    </div>
+                </div>
+
                 <!-- Fee Summary -->
                 <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4 text-sm">
                     <div class="mb-2 flex items-center justify-between text-sk-secondary">
@@ -379,6 +420,21 @@
         const panelMusicSearch = document.getElementById('panelMusicSearch');
         const panelVoiceNote = document.getElementById('panelVoiceNote');
         const panelAudio = document.getElementById('panelAudio');
+        const panelImage = document.getElementById('panelImage');
+        const panelVideoUpload = document.getElementById('panelVideoUpload');
+        const imageFileInput = document.getElementById('imageFileInput');
+        const imagePreviewWrap = document.getElementById('imagePreviewWrap');
+        const imagePreviewEl = document.getElementById('imagePreviewEl');
+        const imageFileMeta = document.getElementById('imageFileMeta');
+        const imageClearBtn = document.getElementById('imageClearBtn');
+        const videoUploadFileInput = document.getElementById('videoUploadFileInput');
+        const videoUploadPreviewWrap = document.getElementById('videoUploadPreviewWrap');
+        const videoUploadPreviewEl = document.getElementById('videoUploadPreviewEl');
+        const videoUploadFileMeta = document.getElementById('videoUploadFileMeta');
+        const videoUploadClearBtn = document.getElementById('videoUploadClearBtn');
+        let selectedImageFile = null;
+        let selectedVideoFile = null;
+        let selectedVideoDuration = 0;
         const videoUrlInput = document.getElementById('videoUrlInput');
         const videoStartMin = document.getElementById('videoStartMin');
         const videoStartSec = document.getElementById('videoStartSec');
@@ -509,7 +565,7 @@
                     const warn = currentAmount < musicPrice ? ` (kurang dari minimal!)` : '';
                     mediaPricingHint.textContent = `Musik YT (Overlay Musik Terpisah): Rp${musicPrice.toLocaleString('id-ID')} / lagu full durasi (maks ${fmtMediaDur(musicMaxDuration)})${warn}.`;
                 }
-            } else if (['video_link', 'voice_note', 'audio'].includes(activeMediaType)) {
+            } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(activeMediaType)) {
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
                 const cappedSec = Math.min(mediashareMaxDuration, rawSec);
                 const isCapped = rawSec > mediashareMaxDuration;
@@ -542,7 +598,7 @@
             if (type === 'music' && Number(amountInput.value || 0) < musicPrice) {
                 amountInput.value = musicPrice;
                 updateFeePreview();
-            } else if (['video_link', 'voice_note', 'audio'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
+            } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
                 amountInput.value = mediashareMinAmount;
                 updateFeePreview();
             }
@@ -551,6 +607,8 @@
             if (panelMusicSearch) panelMusicSearch.hidden = type !== 'music';
             panelVoiceNote.hidden = type !== 'voice_note';
             panelAudio.hidden = type !== 'audio';
+            if (panelImage) panelImage.hidden = type !== 'image';
+            if (panelVideoUpload) panelVideoUpload.hidden = type !== 'video_upload';
             updateMediaPricingHint();
             if (type === 'video_link') getVideoStartSeconds();
         }
@@ -674,8 +732,22 @@
             } else if (u.protocol === 'https:' && /\.(?:mp4|webm|ogg|ogv|mov|m4v)$/i.test(u.pathname)) {
                 label = 'Video Langsung';
                 directVideoUrl = u.href;
+            } else if (host.includes('spotify.com')) {
+                label = 'Spotify';
+                const m = u.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]{15,30})/i);
+                if (m) embed = `https://open.spotify.com/embed/${m[1].toLowerCase()}/${m[2]}?utm_source=generator&theme=0`;
+            } else if (host.includes('soundcloud.com') && !host.includes('on.soundcloud.com')) {
+                label = 'SoundCloud';
+                if (u.protocol === 'https:') embed = `https://w.soundcloud.com/player/?url=${encodeURIComponent(u.href)}&color=%23E32636&hide_related=true&visual=true`;
+            } else if (host.includes('music.apple.com')) {
+                label = 'Apple Music';
+                if (/^\/[a-z]{2}\/(album|song|playlist)\//i.test(u.pathname)) {
+                    embed = `https://embed.music.apple.com${u.pathname}${u.searchParams.get('i') ? `?i=${encodeURIComponent(u.searchParams.get('i'))}` : ''}`;
+                }
             } else if (host.includes('x.com') || host.includes('twitter.com')) {
                 label = 'X / Twitter';
+                const m = u.pathname.match(/\/status\/(\d{10,25})/);
+                if (m) embed = `https://platform.twitter.com/embed/Tweet.html?id=${m[1]}&theme=dark`;
             } else if (host.includes('kick.com')) {
                 label = 'Kick';
             } else if (host.includes('bilibili.')) {
@@ -833,6 +905,44 @@
             audioPreviewWrap.hidden = false;
         });
         audioClearBtn.addEventListener('click', clearAudioUpload);
+
+        function clearImageUpload() {
+            selectedImageFile = null;
+            if (imagePreviewWrap) imagePreviewWrap.hidden = true;
+            if (imagePreviewEl) imagePreviewEl.removeAttribute('src');
+            if (imageFileInput) imageFileInput.value = '';
+        }
+        function clearVideoUpload() {
+            selectedVideoFile = null;
+            selectedVideoDuration = 0;
+            if (videoUploadPreviewWrap) videoUploadPreviewWrap.hidden = true;
+            if (videoUploadPreviewEl) videoUploadPreviewEl.removeAttribute('src');
+            if (videoUploadFileInput) videoUploadFileInput.value = '';
+        }
+        imageFileInput?.addEventListener('change', () => {
+            const file = imageFileInput.files?.[0];
+            if (!file) { clearImageUpload(); return; }
+            selectedImageFile = file;
+            if (imageFileMeta) imageFileMeta.textContent = `${file.name} • ${fmtSize(file.size)}`;
+            if (imagePreviewEl) imagePreviewEl.src = URL.createObjectURL(file);
+            if (imagePreviewWrap) imagePreviewWrap.hidden = false;
+        });
+        imageClearBtn?.addEventListener('click', clearImageUpload);
+        videoUploadFileInput?.addEventListener('change', () => {
+            const file = videoUploadFileInput.files?.[0];
+            if (!file) { clearVideoUpload(); return; }
+            selectedVideoFile = file;
+            selectedVideoDuration = 0;
+            if (videoUploadFileMeta) videoUploadFileMeta.textContent = `${file.name} • ${fmtSize(file.size)}`;
+            if (videoUploadPreviewEl) {
+                videoUploadPreviewEl.src = URL.createObjectURL(file);
+                videoUploadPreviewEl.onloadedmetadata = () => {
+                    if (Number.isFinite(videoUploadPreviewEl.duration)) selectedVideoDuration = Math.round(videoUploadPreviewEl.duration);
+                };
+            }
+            if (videoUploadPreviewWrap) videoUploadPreviewWrap.hidden = false;
+        });
+        videoUploadClearBtn?.addEventListener('click', clearVideoUpload);
 
         document.querySelectorAll('.media-tab').forEach((btn) => {
             btn.addEventListener('click', () => setMediaType(btn.dataset.mediaTab));
@@ -1296,6 +1406,8 @@
             setMediaType('text');
             clearVoiceNote();
             clearAudioUpload();
+            clearImageUpload();
+            clearVideoUpload();
             parseVideoPreview('');
             setVideoStartSeconds(0);
             if (musicVideoUrlInput) musicVideoUrlInput.value = '';
@@ -1369,6 +1481,13 @@
                     if (!selectedAudioFile) throw safeDonationError('Pilih file audio atau musik terlebih dahulu.');
                     fd.append('audio_file', selectedAudioFile, selectedAudioFile.name);
                     if (selectedAudioDuration > 0) fd.append('duration_seconds', String(selectedAudioDuration));
+                } else if (activeMediaType === 'image') {
+                    if (!selectedImageFile) throw safeDonationError('Pilih file gambar atau GIF terlebih dahulu.');
+                    fd.append('media_file', selectedImageFile, selectedImageFile.name);
+                } else if (activeMediaType === 'video_upload') {
+                    if (!selectedVideoFile) throw safeDonationError('Pilih file video terlebih dahulu.');
+                    fd.append('media_file', selectedVideoFile, selectedVideoFile.name);
+                    if (selectedVideoDuration > 0) fd.append('duration_seconds', String(selectedVideoDuration));
                 }
 
                 donationRequestDispatched = true;

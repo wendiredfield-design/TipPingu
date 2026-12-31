@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 
 class OverlayQueue extends Model
 {
-    protected $fillable = ['creator_id', 'donation_id', 'state', 'played_at'];
+    protected $fillable = ['creator_id', 'donation_id', 'state', 'priority', 'is_held', 'played_at'];
 
     protected static function booted(): void
     {
@@ -24,6 +24,8 @@ class OverlayQueue extends Model
     {
         return [
             'state' => OverlayState::class,
+            'priority' => 'integer',
+            'is_held' => 'boolean',
             'played_at' => 'datetime',
         ];
     }

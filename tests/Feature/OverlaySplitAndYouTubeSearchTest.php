@@ -13,7 +13,10 @@ use App\Models\User;
 use App\Services\Media\VideoLinkService;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class OverlaySplitAndYouTubeSearchTest extends TestCase
@@ -186,7 +189,7 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
         $this->assertSame(12, $mp4['start_seconds']);
 
         $other = $service->parse('https://x.com/user/status/1234567890123456789');
-        $this->assertSame('other', $other['provider']);
+        $this->assertSame('twitter', $other['provider']);
         $this->assertSame('X / Twitter', $other['label']);
     }
 
@@ -287,5 +290,69 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
         $this->assertStringContainsString('id="ytSearchInput"', $musicPanel);
         $this->assertStringContainsString('id="musicVideoUrlInput"', $musicPanel);
         $this->assertStringNotContainsString('id="videoUrlInput"', $musicPanel);
+    }
+
+    public function test_tiktok_short_link_resolves_safely_and_blocks_ssrf_redirects(): void
+    {
+        Http::fake([
+            'vt.tiktok.com/ZSgood123/' => Http::response('', 302, [
+                'Location' => 'https://www.tiktok.com/@creator/video/7456789012345678901',
+            ]),
+            'vt.tiktok.com/ZSevil123/' => Http::response('', 302, [
+                'Location' => 'http://127.0.0.1:8080/internal-secret',
+            ]),
+        ]);
+
+        $service = app(VideoLinkService::class);
+        $resolved = $service->parse('https://vt.tiktok.com/ZSgood123/');
+        $this->assertSame('tiktok', $resolved['provider']);
+        $this->assertSame(
+            'https://www.tiktok.com/player/v1/7456789012345678901?music_info=0&description=0&controls=1',
+            $resolved['embed_url'],
+        );
+
+        $blocked = $service->parse('https://vt.tiktok.com/ZSevil123/');
+        $this->assertSame('tiktok', $blocked['provider']);
+        $this->assertNull($blocked['embed_url']);
+    }
+
+    public function test_overlay_tts_endpoint_returns_cached_indonesian_audio(): void
+    {
+        Http::fake([
+            'translate.googleapis.com/translate_tts*' => Http::response('FAKE_MP3_BYTES', 200, [
+                'Content-Type' => 'audio/mpeg',
+            ]),
+        ]);
+
+        $token = (string) $this->creator->overlay_token;
+        $this->get('/api/overlay/invalid-token/tts?text=Halo')->assertNotFound();
+
+        $res = $this->get("/api/overlay/{$token}/tts?text=Budi+mengirim+sepuluh+ribu+rupiah")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'audio/mpeg');
+        $this->assertSame('FAKE_MP3_BYTES', $res->getContent());
+
+        // Second request uses cache
+        $this->get("/api/overlay/{$token}/tts?text=Budi+mengirim+sepuluh+ribu+rupiah")->assertOk();
+        Http::assertSentCount(1);
+    }
+
+    public function test_creator_avatar_upload_persists_and_uses_root_relative_url(): void
+    {
+        Storage::fake('public');
+        Sanctum::actingAs($this->creator->user, ['creator:read']);
+
+        $file = UploadedFile::fake()->image('avatar.png', 200, 200);
+        $res = $this->post('/api/creator/profile/avatar', ['avatar' => $file], [
+            'Accept' => 'application/json',
+        ])->assertOk();
+
+        $avatarUrl = (string) $res->json('avatar_url');
+        $this->assertStringStartsWith('/storage/avatars/', $avatarUrl);
+
+        $fresh = $this->creator->fresh();
+        $this->assertNotNull($fresh->avatar_path);
+        Storage::disk('public')->assertExists($fresh->avatar_path);
+        $this->assertSame('/storage/'.$fresh->avatar_path, $fresh->avatar_url);
     }
 }

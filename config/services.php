@@ -48,4 +48,20 @@ return [
         'api_key' => env('YOUTUBE_API_KEY'),
     ],
 
+    'tts' => [
+        'google_cloud' => [
+            'api_key' => env('GOOGLE_TTS_API_KEY'),
+        ],
+        'azure' => [
+            'api_key' => env('AZURE_TTS_KEY'),
+            'region' => env('AZURE_TTS_REGION', 'southeastasia'),
+        ],
+        'elevenlabs' => [
+            'api_key' => env('ELEVENLABS_API_KEY'),
+            'voice_id_female' => env('ELEVENLABS_VOICE_ID_FEMALE'),
+            'voice_id_male' => env('ELEVENLABS_VOICE_ID_MALE'),
+            'model_id' => env('ELEVENLABS_MODEL_ID', 'eleven_multilingual_v2'),
+        ],
+    ],
+
 ];

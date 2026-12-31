@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Events\DonationAlertDispatched;
 use App\Models\Creator;
+use App\Services\Tts\TextToSpeechService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -51,13 +52,16 @@ class OverlayController
     {
         $creator = $this->creator($token);
         $settings = $creator->overlaySettings();
+        $controlState = $creator->alertControlState();
+        $ttsSettings = $creator->ttsSettings();
         $channel = $request->query('channel');
         $items = collect();
 
         if ($settings['enabled']) {
             $queueQuery = $creator->overlayQueues()
                 ->whereIn('state', ['queued', 'playing'])
-                ->whereHas('donation', function ($query) use ($settings, $channel) {
+                ->where('is_held', false)
+                ->whereHas('donation', function ($query) use ($settings, $controlState, $channel) {
                     $query
                         ->where('status', 'paid')
                         ->where(fn ($amountQuery) => $amountQuery
@@ -71,13 +75,22 @@ class OverlayController
                             ->whereNull('media_type')
                             ->orWhere('media_type', 'text'));
                     } elseif ($channel === 'mediashare') {
-                        $query->whereIn('media_type', ['video_link', 'voice_note', 'audio']);
+                        $query->whereIn('media_type', ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link']);
                     } elseif ($channel === 'music') {
                         $query->where('media_type', 'music');
+                    }
+
+                    if (! ($controlState['show_without_message'] ?? true)) {
+                        $query->whereNotNull('message')->where('message', '!=', '');
+                    }
+                    if (! ($controlState['show_with_message'] ?? true)) {
+                        $query->where(fn ($msgQ) => $msgQ->whereNull('message')->orWhere('message', ''));
                     }
                 })
                 ->whereHas('donation.creator')
                 ->with(['donation.creator', 'donation.mediaAsset', 'donation.overlayQueue'])
+                ->orderByRaw("CASE WHEN state = 'playing' THEN 0 ELSE 1 END")
+                ->orderByDesc('priority')
                 ->oldest('id')
                 ->limit(20);
 
@@ -100,6 +113,8 @@ class OverlayController
             'skipped_ids' => $skippedIds,
             'test_alert' => $testAlert,
             'settings' => $settings,
+            'control_state' => $controlState,
+            'tts_settings' => $ttsSettings,
         ])
             ->header('Cache-Control', 'no-store, private');
     }
@@ -123,6 +138,27 @@ class OverlayController
         }
 
         return response()->json(['message' => 'OK'])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function tts(Request $request, string $token, TextToSpeechService $tts): Response
+    {
+        $creator = $this->creator($token);
+        $raw = (string) $request->query('text', '');
+        $ttsSettings = $creator->ttsSettings();
+
+        if ($tts->normalize($raw, (int) ($ttsSettings['max_length'] ?? 200)) === '') {
+            return response('', 204);
+        }
+
+        $result = $tts->synthesize($raw, $ttsSettings);
+        if ($result === null || ! is_string($result['audio']) || $result['audio'] === '') {
+            return response('', 503);
+        }
+
+        return response($result['audio'], 200)
+            ->header('Content-Type', $result['content_type'])
+            ->header('X-TTS-Provider', $result['provider'])
+            ->header('Cache-Control', 'private, max-age=900');
     }
 
     private function creator(string $token): Creator

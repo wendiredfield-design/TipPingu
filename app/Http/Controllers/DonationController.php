@@ -39,7 +39,9 @@ class DonationController
     {
         $idempotencyKey = $this->extractIdempotencyKey($request);
         $diagnostics->record('donation.validation.passed');
-        $audioFile = $request->hasFile('audio_file') ? $request->file('audio_file') : null;
+        $audioFile = $request->hasFile('audio_file')
+            ? $request->file('audio_file')
+            : ($request->hasFile('media_file') ? $request->file('media_file') : null);
         $d = $action->handle($request->validated(), $idempotencyKey, $audioFile);
 
         return response()->json([

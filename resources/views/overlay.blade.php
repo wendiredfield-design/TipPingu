@@ -174,10 +174,16 @@
         <div id="message"></div>
         <div id="mediaTag" hidden></div>
         <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
-            <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
+            <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
         </div>
         <div id="directVideoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
             <video id="directVideoPlayer" playsinline autoplay style="width:100%;height:100%;object-fit:contain;"></video>
+        </div>
+        <div id="imageWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;">
+            <img id="imageMediaEl" alt="Media donasi" style="max-width:100%;max-height:360px;display:block;margin:0 auto;object-fit:contain;">
+        </div>
+        <div id="linkCardWrap" hidden style="margin-top:12px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(227,38,54,0.35);font-size:12px;color:#E5E5E5;">
+            <span id="linkCardText">Tautan media tersedia untuk dibuka.</span>
         </div>
         @if (($channel ?? 'alert') === 'music')
             <div id="musicProgressWrap" hidden><div id="musicProgressBar"></div></div>
@@ -186,6 +192,7 @@
     </div>
 </main>
 <audio id="mediaPlayer" hidden></audio>
+<audio id="ttsPlayer" hidden></audio>
 <script type="module">
 let settings = @json($settings);
 const preview = @json($preview);
@@ -201,10 +208,114 @@ const videoWrap = document.getElementById('videoWrap');
 const videoFrame = document.getElementById('videoFrame');
 const directVideoWrap = document.getElementById('directVideoWrap');
 const directVideoPlayer = document.getElementById('directVideoPlayer');
+const imageWrap = document.getElementById('imageWrap');
+const imageMediaEl = document.getElementById('imageMediaEl');
+const linkCardWrap = document.getElementById('linkCardWrap');
+const linkCardText = document.getElementById('linkCardText');
 const musicProgressWrap = document.getElementById('musicProgressWrap');
 const musicProgressBar = document.getElementById('musicProgressBar');
 const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
+const ttsPlayer = document.getElementById('ttsPlayer');
+let controlState = { paused: false, muted: false, stopped: false, autoplay: true };
+let ttsSettings = { provider: 'auto', voice_gender: 'female', language: 'id-ID', rate: 0.96, pitch: 0.0, volume: 85, max_length: 200 };
+let pausedAtMs = null;
+let remainingDurationMs = 0;
+
+// Convert integer Rupiah amount into natural Indonesian words for clearer TTS pronunciation
+function terbilangId(n) {
+    const num = Math.floor(Math.abs(Number(n) || 0));
+    if (num === 0) return 'nol';
+    const satuan = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+    const rec = (x) => {
+        if (x < 12) return satuan[x];
+        if (x < 20) return `${satuan[x - 10]} belas`;
+        if (x < 100) return `${satuan[Math.floor(x / 10)]} puluh${x % 10 ? ' ' + rec(x % 10) : ''}`;
+        if (x < 200) return `seratus${x % 100 ? ' ' + rec(x % 100) : ''}`;
+        if (x < 1000) return `${satuan[Math.floor(x / 100)]} ratus${x % 100 ? ' ' + rec(x % 100) : ''}`;
+        if (x < 2000) return `seribu${x % 1000 ? ' ' + rec(x % 1000) : ''}`;
+        if (x < 1000000) return `${rec(Math.floor(x / 1000))} ribu${x % 1000 ? ' ' + rec(x % 1000) : ''}`;
+        if (x < 1000000000) return `${rec(Math.floor(x / 1000000))} juta${x % 1000000 ? ' ' + rec(x % 1000000) : ''}`;
+        return String(x);
+    };
+    return rec(num).trim();
+}
+
+function cleanTtsText(raw) {
+    return String(raw || '')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/[^\p{L}\p{N}\s,.!?'-]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 180);
+}
+
+function buildSpeechText(alert) {
+    const parts = [];
+    const name = settings.show_name ? cleanTtsText(alert.name) : '';
+    const msg = settings.show_message ? cleanTtsText(alert.message) : '';
+    if (name && settings.show_amount) {
+        parts.push(`${name} mengirim ${terbilangId(alert.amount)} rupiah`);
+    } else if (name) {
+        parts.push(name);
+    } else if (settings.show_amount) {
+        parts.push(`donasi ${terbilangId(alert.amount)} rupiah`);
+    }
+    if (msg) parts.push(msg);
+    return parts.join('. ').slice(0, 180);
+}
+
+function pickIndonesianVoice() {
+    if (!window.speechSynthesis) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const idVoices = voices.filter((v) => /^id[-_]/i.test(v.lang || '') || /indonesia/i.test(v.name || ''));
+    if (!idVoices.length) return null;
+    return (
+        idVoices.find((v) => /google/i.test(v.name)) ||
+        idVoices.find((v) => /gadis/i.test(v.name) && /natural|online|neural/i.test(v.name)) ||
+        idVoices.find((v) => /ardi/i.test(v.name) && /natural|online|neural/i.test(v.name)) ||
+        idVoices.find((v) => /natural|online|neural/i.test(v.name)) ||
+        idVoices[0]
+    );
+}
+
+function speakWithBrowserFallback(text, alert, onDone) {
+    if (!window.speechSynthesis) {
+        onDone();
+        return;
+    }
+    const run = () => {
+        if (current !== alert) return;
+        try {
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'id-ID';
+            const voice = pickIndonesianVoice();
+            if (voice) u.voice = voice;
+            u.rate = 0.96;
+            u.pitch = 1.0;
+            u.volume = Math.max(0, Math.min(1, (Number(settings.volume) || 70) / 100));
+            u.onend = u.onerror = onDone;
+            window.speechSynthesis.speak(u);
+        } catch (error) {
+            console.warn('TipPingu overlay text-to-speech could not be played.', error);
+            onDone();
+        }
+    };
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    if (voices.length === 0) {
+        let called = false;
+        const once = () => {
+            if (called) return;
+            called = true;
+            window.speechSynthesis.onvoiceschanged = null;
+            run();
+        };
+        window.speechSynthesis.onvoiceschanged = once;
+        setTimeout(once, 350);
+    } else {
+        run();
+    }
+}
 
 const queue = [];
 const done = new Map();
@@ -228,12 +339,52 @@ function applySettings(nextSettings) {
     box.style.setProperty('--text-size', `${settings.text_size}px`);
 }
 
+function applyControlState(nextControl) {
+    if (!nextControl || typeof nextControl !== 'object') return;
+    const wasPaused = Boolean(controlState.paused);
+    controlState = { ...controlState, ...nextControl };
+    const effectiveMuted = Boolean(controlState.muted);
+
+    if (mediaPlayer) mediaPlayer.muted = effectiveMuted;
+    if (ttsPlayer) ttsPlayer.muted = effectiveMuted;
+    if (directVideoPlayer) directVideoPlayer.muted = effectiveMuted;
+
+    if (controlState.stopped) {
+        if (current) end(false);
+        return;
+    }
+
+    if (controlState.paused && !wasPaused && current) {
+        pausedAtMs = Date.now();
+        current.timers?.forEach(clearTimeout);
+        current.timers = [];
+        try { ttsPlayer?.pause?.(); } catch (_) {}
+        try { mediaPlayer?.pause?.(); } catch (_) {}
+        try { directVideoPlayer?.pause?.(); } catch (_) {}
+        try { window.speechSynthesis?.pause?.(); } catch (_) {}
+    } else if (!controlState.paused && wasPaused) {
+        if (current) {
+            const waitMs = Math.max(1500, remainingDurationMs || 5000);
+            pausedAtMs = null;
+            current.timers = [
+                setTimeout(() => end(true), waitMs),
+            ];
+            try { ttsPlayer?.src && ttsPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { mediaPlayer?.src && mediaPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { directVideoPlayer?.src && directVideoPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { window.speechSynthesis?.resume?.(); } catch (_) {}
+        } else {
+            next();
+        }
+    }
+}
+
 function add(alert) {
     if (!alert || alert.id == null) return;
     if (!alert.is_test) {
         const type = alert.media_type || 'text';
         const isMusic = type === 'music';
-        const isMediashare = ['video_link', 'voice_note', 'audio'].includes(type);
+        const isMediashare = ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(type);
         if (overlayChannel === 'music' && !isMusic) return;
         if (overlayChannel === 'mediashare' && !isMediashare) return;
         if (overlayChannel === 'alert' && (isMediashare || isMusic)) return;
@@ -260,7 +411,7 @@ function ack(id, state) {
 }
 
 function chime() {
-    if (!settings.sound_enabled || settings.volume === 0) return;
+    if (!settings.sound_enabled || settings.volume === 0 || controlState.muted) return;
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextConstructor) {
         console.warn('TipPingu overlay sound is not supported by this browser.');
@@ -289,6 +440,7 @@ function chime() {
 
 function next() {
     if (current || !queue.length) return;
+    if (controlState.paused || controlState.stopped) return;
     const alert = (current = queue.shift());
 
     headline.replaceChildren();
@@ -317,14 +469,41 @@ function next() {
         'https://www.youtube-nocookie.com/embed/',
         'https://player.vimeo.com/video/',
         'https://www.tiktok.com/player/v1/',
-        'https://www.instagram.com/',
+        'https://www.tiktok.com/embed/',
         'https://www.dailymotion.com/embed/video/',
         'https://streamable.com/e/',
         'https://www.facebook.com/plugins/video.php?',
         'https://player.twitch.tv/',
         'https://clips.twitch.tv/embed',
+        'https://open.spotify.com/embed/',
+        'https://w.soundcloud.com/player/',
+        'https://embed.music.apple.com/',
+        'https://platform.twitter.com/embed/Tweet.html',
     ];
-    let safeEmbedUrl = allowedEmbedPrefixes.some((p) => rawEmbed.startsWith(p)) ? rawEmbed : '';
+    const isSafeInstagramEmbed = /^https:\/\/www\.instagram\.com\/(?:reel|p|tv)\/[A-Za-z0-9_-]{5,30}\/embed\/$/.test(rawEmbed);
+    let safeEmbedUrl = (isSafeInstagramEmbed || allowedEmbedPrefixes.some((p) => rawEmbed.startsWith(p))) ? rawEmbed : '';
+    const isVerticalEmbed = provider === 'tiktok' || provider === 'instagram';
+    const isAudioEmbed = provider === 'spotify' || provider === 'apple_music';
+    if (videoWrap) {
+        if (isVerticalEmbed) {
+            videoWrap.style.aspectRatio = '9 / 16';
+            videoWrap.style.width = 'min(270px, 100%)';
+            videoWrap.style.maxHeight = '460px';
+            videoWrap.style.margin = '12px auto 0';
+        } else if (isAudioEmbed) {
+            videoWrap.style.aspectRatio = '';
+            videoWrap.style.height = '160px';
+            videoWrap.style.width = '100%';
+            videoWrap.style.maxHeight = '';
+            videoWrap.style.margin = '12px 0 0';
+        } else {
+            videoWrap.style.aspectRatio = '16 / 9';
+            videoWrap.style.height = '';
+            videoWrap.style.width = '100%';
+            videoWrap.style.maxHeight = '';
+            videoWrap.style.margin = '12px 0 0';
+        }
+    }
     if (safeEmbedUrl && (safeEmbedUrl.startsWith('https://player.twitch.tv/') || safeEmbedUrl.startsWith('https://clips.twitch.tv/embed'))) {
         try {
             const tu = new URL(safeEmbedUrl);
@@ -352,8 +531,14 @@ function next() {
         dailymotion: 'Dailymotion',
         streamable: 'Streamable',
         facebook: 'Facebook',
+        twitter: 'X / Twitter',
+        spotify: 'Spotify',
+        soundcloud: 'SoundCloud',
+        apple_music: 'Apple Music',
         direct_video: 'Video',
-        other: 'Video Eksternal',
+        direct_audio: 'Audio',
+        direct_image: 'Gambar',
+        other: 'Tautan Media',
     };
     const rawPlayDuration = Number(alert.play_duration || 0);
     const metaParts = [];
@@ -361,12 +546,25 @@ function next() {
     if (rawPlayDuration >= 5) metaParts.push(fmtBadgeDur(rawPlayDuration));
     const metaSuffix = metaParts.length ? ` • ${metaParts.join(' • ')}` : '';
 
-    if (mediaType === 'video_link' && provider === 'direct_video' && alert.media?.url?.startsWith('https://') && directVideoWrap && directVideoPlayer) {
+    if (imageWrap) imageWrap.hidden = true;
+    if (imageMediaEl) imageMediaEl.removeAttribute('src');
+    if (linkCardWrap) linkCardWrap.hidden = true;
+
+    if ((mediaType === 'image' || (mediaType === 'video_link' && provider === 'direct_image')) && alert.media?.url && imageWrap && imageMediaEl) {
+        mediaTag.hidden = false;
+        mediaTag.textContent = `Gambar Donasi${metaSuffix}`;
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        imageMediaEl.src = alert.media.url;
+        imageWrap.hidden = false;
+    } else if ((mediaType === 'video_upload' || (mediaType === 'video_link' && provider === 'direct_video')) && alert.media?.url && directVideoWrap && directVideoPlayer) {
         mediaTag.hidden = false;
         mediaTag.textContent = `Mediashare Video${metaSuffix}`;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
         directVideoWrap.hidden = false;
+        directVideoPlayer.muted = Boolean(controlState.muted);
         directVideoPlayer.src = alert.media.url;
         directVideoPlayer.onloadedmetadata = () => {
             if (startSec > 0 && Number.isFinite(directVideoPlayer.duration)) {
@@ -374,7 +572,7 @@ function next() {
             }
         };
         directVideoPlayer.play?.().catch(() => {});
-    } else if ((mediaType === 'video_link' || mediaType === 'music') && safeEmbedUrl) {
+    } else if ((mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') && safeEmbedUrl) {
         mediaTag.hidden = false;
         if (mediaType === 'music') {
             mediaTag.textContent = `Musik YouTube Full${rawPlayDuration >= 5 ? ` • maks ${fmtBadgeDur(rawPlayDuration)}` : ''}`;
@@ -386,19 +584,23 @@ function next() {
         if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
         const [basePart, hashPart] = safeEmbedUrl.split('#');
         const sep = basePart.includes('?') ? '&' : '?';
-        let finalSrc = basePart.includes('autoplay=') ? basePart : `${basePart}${sep}autoplay=1`;
+        let finalSrc = basePart.includes('autoplay=') || isAudioEmbed || provider === 'twitter' ? basePart : `${basePart}${sep}autoplay=1`;
         if (hashPart) finalSrc += `#${hashPart}`;
         videoFrame.src = finalSrc;
         videoWrap.hidden = false;
-    } else if (mediaType === 'video_link' || mediaType === 'music') {
+    } else if (mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') {
         mediaTag.hidden = false;
-        const pLabel = providerLabels[provider] || 'Video';
+        const pLabel = providerLabels[provider] || 'Tautan';
         mediaTag.textContent = mediaType === 'music' ? 'Request Musik YouTube' : `Mediashare ${pLabel}${metaSuffix}`;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
         if (directVideoWrap) directVideoWrap.hidden = true;
         if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
-    } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
+        if (linkCardWrap && linkCardText) {
+            linkCardText.textContent = `${pLabel}: buka tautan asli melalui dashboard kreator.`;
+            linkCardWrap.hidden = false;
+        }
+    } else if ((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url) {
         mediaTag.hidden = false;
         mediaTag.textContent = (mediaType === 'voice_note' ? 'Voice Note' : 'Audio') + metaSuffix;
         videoFrame.removeAttribute('src');
@@ -417,8 +619,10 @@ function next() {
     if (!alert.is_test) ack(alert.id, 'playing');
     chime();
 
-    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url);
-    let spoken = hasAudioMedia || mediaType === 'music' || !(alert.tts && window.speechSynthesis);
+    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url);
+    const speechText = buildSpeechText(alert);
+    const shouldSpeak = Boolean(alert.tts && !hasAudioMedia && mediaType !== 'music' && settings.sound_enabled && !controlState.muted && Number(settings.volume) > 0 && speechText);
+    let spoken = !shouldSpeak;
     let mediaDone = !hasAudioMedia;
     let waited = false;
 
@@ -426,10 +630,11 @@ function next() {
         if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
-    const isLongMedia = mediaType === 'music' || mediaType === 'video_link' || mediaType === 'voice_note' || mediaType === 'audio';
+    const isLongMedia = ['music', 'video_link', 'voice_note', 'audio', 'video_upload'].includes(mediaType);
     const duration = (isLongMedia && rawPlayDuration >= 5)
         ? Math.min(1800, rawPlayDuration) * 1000
         : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
+    remainingDurationMs = duration;
     if (musicProgressWrap && musicProgressBar) {
         if (mediaType === 'music') {
             musicProgressWrap.hidden = false;
@@ -465,23 +670,30 @@ function next() {
             });
         }, 750);
     } else if (!spoken) {
-        const speechParts = [];
-        if (settings.show_name && alert.name) speechParts.push(alert.name);
-        if (settings.show_amount) speechParts.push(`${Number(alert.amount || 0).toLocaleString('id-ID')} rupiah`);
-        if (settings.show_message && alert.message) speechParts.push(alert.message);
-        const u = new SpeechSynthesisUtterance(speechParts.join('. '));
-        u.lang = 'id-ID';
-        u.onend = u.onerror = () => { spoken = true; finish(); };
+        const doneSpeaking = () => {
+            spoken = true;
+            finish();
+        };
         setTimeout(() => {
             if (current !== alert) return;
-            try {
-                window.speechSynthesis.speak(u);
-            } catch (error) {
-                console.warn('TipPingu overlay text-to-speech could not be played.', error);
-                spoken = true;
-                finish();
+            // Prefer natural Indonesian TTS MP3 from server (clearer in OBS & TikTok LIVE Studio),
+            // automatically falling back to best available browser id-ID voice if offline/unavailable.
+            if (api && ttsPlayer) {
+                ttsPlayer.volume = Math.max(0, Math.min(1, (Number(settings.volume) || 70) / 100));
+                ttsPlayer.onended = doneSpeaking;
+                ttsPlayer.onerror = () => {
+                    ttsPlayer.removeAttribute('src');
+                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
+                };
+                ttsPlayer.src = `${api}/tts?text=${encodeURIComponent(speechText)}`;
+                ttsPlayer.play().catch(() => {
+                    ttsPlayer.removeAttribute('src');
+                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
+                });
+            } else {
+                speakWithBrowserFallback(speechText, alert, doneSpeaking);
             }
-        }, 700);
+        }, 550);
     }
 }
 
@@ -502,6 +714,10 @@ function end(played) {
         console.warn('TipPingu overlay media could not be stopped.', error);
     }
     try {
+        ttsPlayer?.pause?.();
+        ttsPlayer?.removeAttribute?.('src');
+    } catch (_) {}
+    try {
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
     } catch (_) {}
@@ -510,6 +726,9 @@ function end(played) {
         directVideoPlayer?.removeAttribute?.('src');
         if (directVideoWrap) directVideoWrap.hidden = true;
     } catch (_) {}
+    if (imageWrap) imageWrap.hidden = true;
+    if (imageMediaEl) imageMediaEl.removeAttribute('src');
+    if (linkCardWrap) linkCardWrap.hidden = true;
     if (musicProgressWrap && musicProgressBar) {
         musicProgressWrap.hidden = true;
         musicProgressBar.style.transitionDuration = '0ms';
@@ -537,6 +756,8 @@ function sync() {
         })
         .then((r) => {
             if (r.settings) applySettings(r.settings);
+            if (r.tts_settings) ttsSettings = { ...ttsSettings, ...r.tts_settings };
+            if (r.control_state) applyControlState(r.control_state);
             if (!settings.enabled) {
                 queue.length = 0;
                 if (current) end(false);
@@ -579,6 +800,21 @@ if (preview) {
         const i = queue.findIndex((q) => String(q.id) === String(id));
         if (i > -1) queue.splice(i, 1);
         if (String(current?.id) === String(id)) end(false);
+    });
+    channel.listen('.control', (ev) => {
+        if (!ev || !ev.action) return;
+        if (ev.control_state) applyControlState(ev.control_state);
+        if (ev.tts_settings) ttsSettings = { ...ttsSettings, ...ev.tts_settings };
+        if (ev.action === 'skip' && ev.id) {
+            const i = queue.findIndex((q) => String(q.id) === String(ev.id));
+            if (i > -1) queue.splice(i, 1);
+            if (String(current?.id) === String(ev.id)) end(false);
+        } else if (ev.action === 'clear_queue') {
+            queue.length = 0;
+            if (current) end(false);
+        } else if (ev.action === 'queue_updated') {
+            sync();
+        }
     });
 
     const conn = window.Echo.connector?.pusher?.connection;

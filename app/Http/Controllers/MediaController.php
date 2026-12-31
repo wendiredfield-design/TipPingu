@@ -33,6 +33,14 @@ class MediaController
         'audio/x-flac',
         'audio/3gpp',
         'audio/3gpp2',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+        'video/ogg',
     ];
 
     public function show(Request $request, MediaAsset $media): BinaryFileResponse

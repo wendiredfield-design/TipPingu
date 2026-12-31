@@ -61,6 +61,28 @@ class MediaUploadService
         'application/octet-stream', // fallback checked against strict header magic below
     ];
 
+    public const ALLOWED_IMAGE_EXTENSIONS = [
+        'jpg', 'jpeg', 'png', 'webp', 'gif',
+    ];
+
+    public const ALLOWED_VIDEO_EXTENSIONS = [
+        'mp4', 'webm', 'mov', 'ogv',
+    ];
+
+    public const ALLOWED_IMAGE_MIMES = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+    ];
+
+    public const ALLOWED_VIDEO_MIMES = [
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+        'video/ogg',
+    ];
+
     public function maxKilobytes(): int
     {
         return max(512, (int) config('donation.media_max_kb', 10240));
@@ -176,6 +198,137 @@ class MediaUploadService
         ]);
     }
 
+    public function storeImage(
+        UploadedFile $file,
+        ?int $uploadedByUserId = null,
+        ?int $creatorId = null,
+        ?string $ownerType = null,
+        ?int $ownerId = null,
+    ): MediaAsset {
+        if (! $file->isValid()) {
+            throw new InvalidArgumentException('File gambar gagal diunggah atau rusak.');
+        }
+
+        $sizeBytes = (int) $file->getSize();
+        $maxBytes = min(5 * 1024 * 1024, $this->maxKilobytes() * 1024);
+        if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
+            throw new InvalidArgumentException('Ukuran gambar harus antara 1 byte hingga 5 MB.');
+        }
+
+        $rawOriginal = (string) $file->getClientOriginalName();
+        $this->rejectBlockedSegments($rawOriginal);
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if ($ext === '' || ! in_array($ext, self::ALLOWED_IMAGE_EXTENSIONS, true)) {
+            throw new InvalidArgumentException('Format gambar tidak didukung. Gunakan JPG, JPEG, PNG, WebP, atau GIF.');
+        }
+
+        $realPath = $file->getRealPath();
+        $detectedMime = strtolower((string) ($file->getMimeType() ?: ''));
+        if ($realPath !== false && is_file($realPath)) {
+            $header = (string) file_get_contents($realPath, false, null, 0, 64);
+            $this->rejectDangerousMagicBytes($header);
+        }
+
+        if (! in_array($detectedMime, self::ALLOWED_IMAGE_MIMES, true)) {
+            throw new InvalidArgumentException('Isi file bukan gambar yang valid.');
+        }
+
+        return $this->persistUploadedFile($file, 'image', $detectedMime, $ext, $sizeBytes, null, $uploadedByUserId, $creatorId, $ownerType, $ownerId);
+    }
+
+    public function storeVideo(
+        UploadedFile $file,
+        ?int $uploadedByUserId = null,
+        ?int $creatorId = null,
+        ?int $durationSeconds = null,
+        ?string $ownerType = null,
+        ?int $ownerId = null,
+    ): MediaAsset {
+        if (! $file->isValid()) {
+            throw new InvalidArgumentException('File video gagal diunggah atau rusak.');
+        }
+
+        $sizeBytes = (int) $file->getSize();
+        $maxBytes = max(10 * 1024 * 1024, $this->maxKilobytes() * 1024);
+        if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
+            $maxMb = round($maxBytes / (1024 * 1024), 1);
+            throw new InvalidArgumentException("Ukuran video melebihi batas maksimal ({$maxMb} MB).");
+        }
+
+        $rawOriginal = (string) $file->getClientOriginalName();
+        $this->rejectBlockedSegments($rawOriginal);
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if ($ext === '' || ! in_array($ext, self::ALLOWED_VIDEO_EXTENSIONS, true)) {
+            throw new InvalidArgumentException('Format video tidak didukung. Gunakan MP4, WebM, MOV, atau OGV.');
+        }
+
+        $realPath = $file->getRealPath();
+        $detectedMime = strtolower((string) ($file->getMimeType() ?: ''));
+        if ($realPath !== false && is_file($realPath)) {
+            $header = (string) file_get_contents($realPath, false, null, 0, 64);
+            $this->rejectDangerousMagicBytes($header);
+        }
+
+        if (! in_array($detectedMime, self::ALLOWED_VIDEO_MIMES, true)) {
+            throw new InvalidArgumentException('Isi file bukan video yang valid.');
+        }
+
+        return $this->persistUploadedFile($file, 'video', $detectedMime, $ext, $sizeBytes, $durationSeconds, $uploadedByUserId, $creatorId, $ownerType, $ownerId);
+    }
+
+    private function rejectBlockedSegments(string $rawOriginal): void
+    {
+        $segments = explode('.', strtolower(basename($rawOriginal)));
+        foreach ($segments as $segment) {
+            $cleanSeg = trim($segment);
+            if ($cleanSeg !== '' && in_array($cleanSeg, self::BLOCKED_EXTENSIONS, true)) {
+                throw new InvalidArgumentException('Tipe file berbahaya tidak diizinkan.');
+            }
+        }
+    }
+
+    private function persistUploadedFile(
+        UploadedFile $file,
+        string $kind,
+        string $safeMime,
+        string $safeExt,
+        int $sizeBytes,
+        ?int $durationSeconds,
+        ?int $uploadedByUserId,
+        ?int $creatorId,
+        ?string $ownerType,
+        ?int $ownerId,
+    ): MediaAsset {
+        $uuid = (string) Str::uuid();
+        $folder = 'media/'.now()->format('Y/m');
+        $disk = $this->disk();
+        $stored = Storage::disk($disk)->putFileAs($folder, $file, "{$uuid}.{$safeExt}");
+        if (! is_string($stored) || $stored === '') {
+            throw new \RuntimeException('Gagal menyimpan file media dengan aman.');
+        }
+
+        $realPath = $file->getRealPath();
+        $sha256 = $realPath !== false && is_file($realPath) ? hash_file('sha256', $realPath) : null;
+        $safeDuration = $durationSeconds !== null ? max(0, min(3600, $durationSeconds)) : null;
+
+        return MediaAsset::create([
+            'uuid' => $uuid,
+            'owner_type' => $ownerType,
+            'owner_id' => $ownerId,
+            'uploaded_by_user_id' => $uploadedByUserId,
+            'creator_id' => $creatorId,
+            'kind' => $kind,
+            'disk' => $disk,
+            'path' => $stored,
+            'original_name' => $this->sanitizeDisplayName((string) $file->getClientOriginalName()),
+            'mime_type' => $safeMime,
+            'extension' => $safeExt,
+            'size_bytes' => $sizeBytes,
+            'duration_seconds' => $safeDuration,
+            'sha256' => is_string($sha256) ? $sha256 : null,
+        ]);
+    }
+
     public function deleteAsset(?MediaAsset $asset): void
     {
         if (! $asset) {
@@ -215,10 +368,10 @@ class MediaUploadService
             'MZ',          // Windows PE executable (.exe, .dll)
             "\x7FELF",     // Linux ELF binary
             "\xCA\xFE\xBA\xBE", // Mach-O / Java class
-            "<svg",
-            "<html",
-            "<script",
-            "<!doctype",
+            '<svg',
+            '<html',
+            '<script',
+            '<!doctype',
         ];
 
         $lower = strtolower($trimmed);

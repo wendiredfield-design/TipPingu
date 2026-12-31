@@ -27,6 +27,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'profile_photo_path',
     ];
 
     /**
@@ -51,6 +52,21 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_admin' => 'boolean',
         ];
+    }
+
+    public function getProfilePhotoUrlAttribute(): ?string
+    {
+        $path = $this->profile_photo_path;
+        if (! is_string($path) || $path === '') {
+            $creatorPath = $this->creator?->avatar_path;
+            if (is_string($creatorPath) && $creatorPath !== '') {
+                return '/storage/'.ltrim($creatorPath, '/');
+            }
+
+            return null;
+        }
+
+        return '/storage/'.ltrim($path, '/');
     }
 
     public function creator(): HasOne

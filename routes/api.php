@@ -38,6 +38,7 @@ Route::post('reset-password', [PasswordResetController::class, 'reset'])->middle
 Route::middleware('throttle:180,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
     Route::get('health', 'health');
     Route::get('pending', 'pending');
+    Route::get('tts', 'tts');
     Route::post('ack/{id}', 'ack');
 });
 
@@ -47,6 +48,7 @@ Broadcast::routes(['middleware' => ['auth:sanctum', 'throttle:30,1,broadcast_aut
 // Authenticated creator endpoints
 Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function (): void {
     Route::post('logout', [CreatorController::class, 'logout']);
+    Route::post('profile/photo', [CreatorController::class, 'updateAvatar'])->middleware('throttle:10,1,avatar_upload');
 
     Route::prefix('creator')->controller(CreatorController::class)->group(function (): void {
         Route::get('me', 'me')->middleware(CheckAbilities::class.':creator:read');
@@ -58,7 +60,19 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::patch('password', 'updatePassword')->middleware([CheckAbilities::class.':creator:read', 'throttle:5,1,password_change']);
         Route::get('payouts', 'payouts')->middleware(CheckAbilities::class.':creator:payout');
         Route::post('payouts', 'requestPayout')->middleware([CheckAbilities::class.':creator:payout', 'throttle:5,1,payout_create']);
+        Route::get('overlay/queue', 'overlayQueue')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/skip', 'skip')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/pause', fn (Request $r, CreatorController $c) => $c->updateControlState($r, 'pause'))->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/resume', fn (Request $r, CreatorController $c) => $c->updateControlState($r, 'resume'))->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/stop', fn (Request $r, CreatorController $c) => $c->updateControlState($r, 'stop'))->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/mute', fn (Request $r, CreatorController $c) => $c->updateControlState($r, 'mute'))->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/unmute', fn (Request $r, CreatorController $c) => $c->updateControlState($r, 'unmute'))->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/clear-queue', 'clearOverlayQueue')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/replay-last', 'replayLast')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/queue/{publicId}/priority', 'setQueuePriority')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::post('overlay/queue/{publicId}/hold', 'toggleQueueHold')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::delete('overlay/queue/{publicId}', 'removeFromQueue')->middleware(CheckAbilities::class.':creator:overlay');
+        Route::patch('overlay/preferences', 'updateAlertPreferences')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/replay/{id}', 'replay')->middleware(CheckAbilities::class.':creator:overlay');
         Route::post('overlay/regenerate-token', 'regenerate')->middleware([
             CheckAbilities::class.':creator:overlay',
@@ -69,6 +83,14 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::post('overlay/test-alert', 'testOverlayAlert')->middleware([
             CheckAbilities::class.':creator:overlay',
             'throttle:3,1,creator_overlay_test_alert',
+        ]);
+        Route::post('overlay/test-tts', 'testOverlayTts')->middleware([
+            CheckAbilities::class.':creator:overlay',
+            'throttle:5,1,creator_overlay_test_tts',
+        ]);
+        Route::post('overlay/test-media', 'testOverlayMedia')->middleware([
+            CheckAbilities::class.':creator:overlay',
+            'throttle:5,1,creator_overlay_test_media',
         ]);
     });
 

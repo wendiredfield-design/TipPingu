@@ -28,6 +28,8 @@ class Creator extends Model
         'music_max_duration_seconds',
         'max_message_length',
         'tts_enabled',
+        'tts_settings',
+        'alert_control_state',
         'fee_bearer',
         'default_bank_code',
         'default_account_number',
@@ -54,6 +56,34 @@ class Creator extends Model
         'volume' => 70,
     ];
 
+    public const DEFAULT_TTS_SETTINGS = [
+        'provider' => 'auto', // auto | google_cloud | azure | elevenlabs | google_translate | browser
+        'voice_gender' => 'female', // female | male
+        'voice_name' => '',
+        'language' => 'id-ID',
+        'rate' => 0.96,
+        'pitch' => 0.0,
+        'volume' => 85,
+        'max_length' => 200,
+    ];
+
+    public const DEFAULT_ALERT_CONTROL_STATE = [
+        'paused' => false,
+        'muted' => false,
+        'stopped' => false,
+        'autoplay' => true,
+        'video_enabled' => true,
+        'audio_enabled' => true,
+        'image_enabled' => true,
+        'social_enabled' => true,
+        'max_media_duration' => 180,
+        'show_without_message' => true,
+        'show_with_message' => true,
+        'filter_media_types' => ['text', 'video_link', 'music', 'voice_note', 'audio', 'image', 'video_upload', 'link'],
+        'filter_min_amount' => 1000,
+        'filter_max_amount' => 10000000,
+    ];
+
     protected static function booted(): void
     {
         static::creating(function (Creator $creator): void {
@@ -67,6 +97,8 @@ class Creator extends Model
     {
         return [
             'overlay_settings' => 'array',
+            'tts_settings' => 'array',
+            'alert_control_state' => 'array',
             'min_amount' => 'decimal:2',
             'mediashare_rate_per_second' => 'integer',
             'mediashare_enabled' => 'boolean',
@@ -116,13 +148,41 @@ class Creator extends Model
         return array_replace(self::DEFAULT_OVERLAY_SETTINGS, $stored);
     }
 
+    /**
+     * @return array<string, int|float|string>
+     */
+    public function ttsSettings(): array
+    {
+        $stored = $this->tts_settings;
+        $stored = is_array($stored) ? array_intersect_key($stored, self::DEFAULT_TTS_SETTINGS) : [];
+
+        return array_replace(self::DEFAULT_TTS_SETTINGS, $stored);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function alertControlState(): array
+    {
+        $stored = $this->alert_control_state;
+        $stored = is_array($stored) ? array_intersect_key($stored, self::DEFAULT_ALERT_CONTROL_STATE) : [];
+
+        return array_replace(self::DEFAULT_ALERT_CONTROL_STATE, $stored);
+    }
+
     public function getAvatarUrlAttribute(): ?string
     {
-        if (! is_string($this->avatar_path) || $this->avatar_path === '') {
+        $path = $this->avatar_path;
+        if (! is_string($path) || $path === '') {
+            $userPath = $this->user?->profile_photo_path;
+            if (is_string($userPath) && $userPath !== '') {
+                return '/storage/'.ltrim($userPath, '/');
+            }
+
             return null;
         }
 
-        return asset('storage/'.ltrim($this->avatar_path, '/'));
+        return '/storage/'.ltrim($path, '/');
     }
 
     public function user(): BelongsTo

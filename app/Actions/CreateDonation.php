@@ -96,15 +96,15 @@ class CreateDonation
             }
 
             $mediaType = (string) ($data['media_type'] ?? 'text');
-            if (! in_array($mediaType, ['text', 'video_link', 'music', 'voice_note', 'audio'], true)) {
+            if (! in_array($mediaType, ['text', 'video_link', 'music', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
                 $mediaType = 'text';
             }
 
             $videoInfo = null;
-            $requestedStartSeconds = $mediaType === 'video_link'
+            $requestedStartSeconds = in_array($mediaType, ['video_link', 'link'], true)
                 ? max(0, min(86400, (int) ($data['video_start_seconds'] ?? 0)))
                 : 0;
-            if (in_array($mediaType, ['video_link', 'music'], true) && ! empty($data['video_url'])) {
+            if (in_array($mediaType, ['video_link', 'music', 'link'], true) && ! empty($data['video_url'])) {
                 try {
                     $videoInfo = $this->videoLinks->parse((string) $data['video_url'], $requestedStartSeconds);
                 } catch (\InvalidArgumentException $e) {
@@ -132,8 +132,34 @@ class CreateDonation
                 } catch (\InvalidArgumentException $e) {
                     abort(422, $e->getMessage());
                 }
+            } elseif ($retryDonation === null && $mediaType === 'image' && $audioFile !== null) {
+                try {
+                    $mediaAsset = $this->mediaUploads->storeImage(
+                        file: $audioFile,
+                        uploadedByUserId: null,
+                        creatorId: $creator->id,
+                        ownerType: 'donation',
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    abort(422, $e->getMessage());
+                }
+            } elseif ($retryDonation === null && $mediaType === 'video_upload' && $audioFile !== null) {
+                try {
+                    $duration = isset($data['duration_seconds']) ? (int) $data['duration_seconds'] : null;
+                    $mediaAsset = $this->mediaUploads->storeVideo(
+                        file: $audioFile,
+                        uploadedByUserId: null,
+                        creatorId: $creator->id,
+                        durationSeconds: $duration,
+                        ownerType: 'donation',
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    abort(422, $e->getMessage());
+                }
             } elseif ($retryDonation === null && in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile === null) {
                 abort(422, 'File audio atau rekaman suara wajib dilampirkan.');
+            } elseif ($retryDonation === null && in_array($mediaType, ['image', 'video_upload'], true) && $audioFile === null) {
+                abort(422, 'File gambar atau video wajib dilampirkan.');
             }
 
             $gross = $requested;

@@ -22,7 +22,7 @@
                     Ganti Foto Profil
                     <input id="profileAvatarInput" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only">
                 </label>
-                <p id="profileAvatarStatus" class="text-[11px] text-sk-muted">JPG, PNG, atau WEBP maks 2 MB</p>
+                <p id="profileAvatarStatus" class="text-[11px] text-sk-muted">JPG, PNG, atau WEBP maks 5 MB</p>
             </div>
             <h3 id="profileCardName" class="mt-4 text-lg font-bold text-sk-text">-</h3>
             <p id="profileCardEmail" class="text-sm text-sk-secondary">-</p>

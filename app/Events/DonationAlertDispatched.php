@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Events;
 
 use App\Models\Donation;
+use App\Services\Media\VideoLinkService;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
@@ -39,11 +40,18 @@ class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfter
         $media = null;
 
         if ($d->mediaAsset) {
-            $media = ['url' => $d->mediaAsset->signedUrl(30)];
-        } elseif (in_array($mediaType, ['video_link', 'music'], true) && is_string($d->video_url) && $d->video_url !== '') {
+            $media = [
+                'url' => $d->mediaAsset->signedUrl(30),
+                'mime_type' => $d->mediaAsset->mime_type,
+                'kind' => $d->mediaAsset->kind,
+            ];
+        } elseif (in_array($mediaType, ['video_link', 'music', 'link'], true) && is_string($d->video_url) && $d->video_url !== '') {
             $embedUrl = is_string($d->video_embed_url) && str_starts_with($d->video_embed_url, 'https://')
                 ? $d->video_embed_url
                 : null;
+            if ($embedUrl === null && $d->video_provider === 'tiktok') {
+                $embedUrl = app(VideoLinkService::class)->resolveTikTokEmbedFromUrl($d->video_url);
+            }
             $media = [
                 'url' => $d->video_url,
                 'embed_url' => $embedUrl,
@@ -57,7 +65,7 @@ class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfter
         $playDuration = null;
         if ($mediaType === 'music') {
             $playDuration = max(30, min(1200, (int) ($creator->music_max_duration_seconds ?? 360)));
-        } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio'], true)) {
+        } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
             $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
             $maxDur = max(10, min(1800, (int) ($creator->mediashare_max_duration_seconds ?? 180)));
             $playDuration = max(5, min($maxDur, (int) floor($amount / $rate)));

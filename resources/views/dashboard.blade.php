@@ -509,6 +509,105 @@
                 </section>
             </div>
 
+            <!-- DONATION ALERT CONTROL CENTER -->
+            <section class="sk-card space-y-5 p-5">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-sm font-semibold text-sk-text">Donation Alert Control Center</h3>
+                            <span id="ccStatusBadge" class="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">Aktif</span>
+                            <span id="ccMuteBadge" hidden class="inline-flex items-center rounded-full border border-sk-danger/50 bg-sk-red/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#FF8A93]">Muted</span>
+                        </div>
+                        <p class="mt-0.5 text-xs text-sk-secondary">Kendalikan alert OBS secara real-time. Semua aksi hanya memengaruhi overlay, tidak menghapus transaksi atau saldo.</p>
+                    </div>
+                    <x-button id="ccRefreshQueueBtn" type="button" variant="secondary" size="sm">Refresh Antrean</x-button>
+                </div>
+
+                <!-- Main Controls -->
+                <div class="flex flex-wrap gap-2">
+                    <x-button id="ccPauseBtn" type="button" variant="secondary" size="sm">Pause</x-button>
+                    <x-button id="ccResumeBtn" type="button" variant="primary" size="sm">Resume / Play</x-button>
+                    <x-button id="ccStopBtn" type="button" variant="danger" size="sm">Stop</x-button>
+                    <x-button id="ccReplayLastBtn" type="button" variant="secondary" size="sm">Replay Terakhir</x-button>
+                    <x-button id="ccMuteToggleBtn" type="button" variant="secondary" size="sm">Mute</x-button>
+                    <x-button id="ccClearQueueBtn" type="button" variant="danger" size="sm">Clear Queue</x-button>
+                    <x-button id="ccTestTtsBtn" type="button" variant="secondary" size="sm">Test TTS</x-button>
+                    <x-button id="ccTestMediaBtn" type="button" variant="secondary" size="sm">Test Media</x-button>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                    <!-- Currently Playing -->
+                    <div class="rounded-xl border border-sk-red-bright/35 bg-sk-bg/80 p-4">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-[#FF8A93]">Sedang Diputar</p>
+                        <div id="ccPlayingBox" class="mt-2 text-xs text-sk-secondary">Belum ada alert aktif.</div>
+                    </div>
+                    <!-- Upcoming Queue -->
+                    <div class="rounded-xl border border-sk-border bg-sk-bg/80 p-4 lg:col-span-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-sk-secondary">Antrean Berikutnya</p>
+                            <span id="ccQueueCount" class="font-mono text-[11px] text-sk-muted">0 item</span>
+                        </div>
+                        <div id="ccQueueList" class="mt-2 max-h-56 space-y-2 overflow-y-auto text-xs text-sk-secondary">Antrean kosong.</div>
+                    </div>
+                </div>
+
+                <!-- Recent Alert History -->
+                <div class="rounded-xl border border-sk-border bg-sk-bg/60 p-4">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-sk-secondary">Riwayat Notifikasi Terakhir</p>
+                    <div id="ccHistoryList" class="mt-2 max-h-40 space-y-1.5 overflow-y-auto text-xs text-sk-muted">Belum ada riwayat alert.</div>
+                </div>
+
+                <!-- Neural TTS & Media Filter Settings -->
+                <form id="ccPreferencesForm" class="space-y-4 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="text-xs font-semibold text-sk-text">Pengaturan Neural TTS &amp; Filter Media</h4>
+                            <p class="text-[11px] text-sk-muted">Provider berbayar (Azure / ElevenLabs / Google Cloud) otomatis aktif jika API key dipasang di server. Tanpa API key, sistem memakai fallback gratis Google Translate id-ID + Browser.</p>
+                        </div>
+                        <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-sk-text">
+                            <input id="ccTtsEnabled" type="checkbox" class="h-4 w-4 accent-[#E32636]" checked>
+                            TTS Aktif
+                        </label>
+                    </div>
+                    <div id="ccProviderStatus" class="flex flex-wrap gap-1.5 text-[10px]"></div>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <label class="text-xs text-sk-secondary">Provider TTS
+                            <select id="ccTtsProvider" class="sk-input mt-1 text-xs">
+                                <option value="auto">Otomatis (Terbaik yang tersedia)</option>
+                                <option value="azure">Azure Neural (Gadis / Ardi)</option>
+                                <option value="elevenlabs">ElevenLabs Multilingual v2</option>
+                                <option value="google_cloud">Google Cloud WaveNet / Neural2</option>
+                                <option value="google_translate">Google Translate (Gratis id-ID)</option>
+                                <option value="browser">Browser SpeechSynthesis</option>
+                            </select>
+                        </label>
+                        <label class="text-xs text-sk-secondary">Suara (Gender)
+                            <select id="ccTtsGender" class="sk-input mt-1 text-xs">
+                                <option value="female">Wanita</option>
+                                <option value="male">Pria</option>
+                            </select>
+                        </label>
+                        <label class="text-xs text-sk-secondary">Kecepatan (<span id="ccTtsRateLabel">0.96</span>x)
+                            <input id="ccTtsRate" type="range" min="0.6" max="1.6" step="0.02" value="0.96" class="mt-2.5 w-full accent-[#E32636]">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Maks Panjang Pesan TTS
+                            <input id="ccTtsMaxLen" type="number" min="20" max="500" value="200" class="sk-input mt-1 text-xs">
+                        </label>
+                    </div>
+                    <div class="flex flex-wrap gap-4 text-xs text-sk-text">
+                        <label class="inline-flex items-center gap-2"><input id="ccVideoEnabled" type="checkbox" class="accent-[#E32636]" checked>Video</label>
+                        <label class="inline-flex items-center gap-2"><input id="ccAudioEnabled" type="checkbox" class="accent-[#E32636]" checked>Audio / Voice Note</label>
+                        <label class="inline-flex items-center gap-2"><input id="ccImageEnabled" type="checkbox" class="accent-[#E32636]" checked>Gambar / GIF</label>
+                        <label class="inline-flex items-center gap-2"><input id="ccSocialEnabled" type="checkbox" class="accent-[#E32636]" checked>Media Sosial</label>
+                        <label class="inline-flex items-center gap-2"><input id="ccShowNoMsg" type="checkbox" class="accent-[#E32636]" checked>Alert Tanpa Pesan</label>
+                        <label class="inline-flex items-center gap-2"><input id="ccShowWithMsg" type="checkbox" class="accent-[#E32636]" checked>Alert Dengan Pesan</label>
+                    </div>
+                    <div class="flex justify-end">
+                        <x-button id="ccSavePrefsBtn" type="submit" size="sm">Simpan Pengaturan Control Center</x-button>
+                    </div>
+                </form>
+            </section>
+
             <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <section class="sk-card space-y-4 p-5">
                     <div>
