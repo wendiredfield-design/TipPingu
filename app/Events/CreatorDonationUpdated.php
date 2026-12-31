@@ -6,11 +6,11 @@ namespace App\Events;
 
 use App\Models\Donation;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
-class CreatorDonationUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
+class CreatorDonationUpdated implements ShouldBroadcastNow, ShouldDispatchAfterCommit
 {
     use Dispatchable;
 

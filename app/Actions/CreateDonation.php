@@ -101,11 +101,18 @@ class CreateDonation
             }
 
             $videoInfo = null;
+            $requestedStartSeconds = $mediaType === 'video_link'
+                ? max(0, min(86400, (int) ($data['video_start_seconds'] ?? 0)))
+                : 0;
             if (in_array($mediaType, ['video_link', 'music'], true) && ! empty($data['video_url'])) {
                 try {
-                    $videoInfo = $this->videoLinks->parse((string) $data['video_url']);
+                    $videoInfo = $this->videoLinks->parse((string) $data['video_url'], $requestedStartSeconds);
                 } catch (\InvalidArgumentException $e) {
                     abort(422, $e->getMessage());
+                }
+
+                if ($mediaType === 'music' && (($videoInfo['provider'] ?? null) !== 'youtube' || empty($videoInfo['embed_url']))) {
+                    abort(422, 'Musik YT harus dipilih dari hasil pencarian YouTube.');
                 }
             }
 
@@ -176,6 +183,7 @@ class CreateDonation
                     'video_url' => $videoInfo['url'] ?? null,
                     'video_provider' => $videoInfo['provider'] ?? null,
                     'video_embed_url' => $videoInfo['embed_url'] ?? null,
+                    'video_start_seconds' => $mediaType === 'video_link' ? (int) ($videoInfo['start_seconds'] ?? $requestedStartSeconds) : 0,
                     'media_asset_id' => $mediaAsset?->id,
                     'expires_at' => now()->addMinutes($expiryMinutes),
                 ]);

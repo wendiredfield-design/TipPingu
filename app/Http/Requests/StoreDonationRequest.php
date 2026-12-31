@@ -38,6 +38,7 @@ class StoreDonationRequest extends FormRequest
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
             'media_type' => ['nullable', 'in:text,video_link,music,voice_note,audio'],
             'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music'],
+            'video_start_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
             'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
             // CAPTCHA is validated in after() so a spent token is not consumed when other fields fail.
@@ -129,7 +130,7 @@ class StoreDonationRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'video_url.required_if' => 'Masukkan link video terlebih dahulu.',
+            'video_url.required_if' => 'Masukkan link video atau pilih lagu dari hasil pencarian YouTube terlebih dahulu.',
             'audio_file.required_if' => 'Pilih atau rekam file audio/voice note terlebih dahulu.',
             'audio_file.max' => 'Ukuran file audio melebihi batas maksimal yang diizinkan.',
         ];

@@ -35,6 +35,11 @@ function extractDonateScript() {
         )
         .replace('@json($creator->fee_bearer->value)', JSON.stringify('creator'))
         .replace('@json((int) $creator->max_message_length)', JSON.stringify(200))
+        .replace('@json((int) ($creator->mediashare_rate_per_second ?? 56))', JSON.stringify(56))
+        .replace('@json((int) ($creator->mediashare_min_amount ?? 10000))', JSON.stringify(10000))
+        .replace('@json((int) ($creator->mediashare_max_duration_seconds ?? 180))', JSON.stringify(180))
+        .replace('@json((int) ($creator->music_price ?? 20000))', JSON.stringify(20000))
+        .replace('@json((int) ($creator->music_max_duration_seconds ?? 360))', JSON.stringify(360))
         .replace("@json(route('donations.store'))", JSON.stringify('https://example.test/donations'))
         .replace('@json(csrf_token())', JSON.stringify('test-csrf-token'));
 }

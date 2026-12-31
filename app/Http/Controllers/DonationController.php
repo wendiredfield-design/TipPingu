@@ -176,7 +176,7 @@ class DonationController
     private function refreshFromMidtrans(Donation $donation): void
     {
         try {
-            if (! Cache::add("donation:statuscheck:{$donation->order_id}", true, 10)) {
+            if (! Cache::add("donation:statuscheck:{$donation->order_id}", true, 3)) {
                 return;
             }
 

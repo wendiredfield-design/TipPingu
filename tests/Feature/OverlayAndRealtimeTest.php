@@ -183,7 +183,7 @@ class OverlayAndRealtimeTest extends TestCase
         $alert = $response->json('data.0');
 
         $this->assertEqualsCanonicalizing(
-            ['id', 'name', 'amount', 'message', 'tts', 'media_type', 'media'],
+            ['id', 'name', 'amount', 'message', 'tts', 'media_type', 'play_duration', 'video_start_seconds', 'media'],
             array_keys($alert)
         );
         $this->assertSame($this->donation->overlayQueue->public_id, $alert['id']);

@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Enums\DonationStatus;
 use App\Events\CreatorDonationUpdated;
 use App\Events\DonationAlertDispatched;
+use App\Mail\DonationReceivedMail;
 use App\Models\Donation;
 use App\Services\Payment\PaymentGateway;
 use App\Services\Wallet\WalletService;
@@ -15,6 +16,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
 {
@@ -54,7 +56,10 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
         $remotePaymentType = isset($remote['payment_type']) && is_string($remote['payment_type']) ? strtolower($remote['payment_type']) : null;
         $remoteGross = isset($remote['gross_amount']) ? (string) $remote['gross_amount'] : null;
 
+        $paidDonationForMail = null;
+
         DB::transaction(function () use (
+            &$paidDonationForMail,
             $wallet,
             $remote,
             $state,
@@ -189,16 +194,19 @@ class ProcessPaidDonation implements ShouldBeUnique, ShouldQueue
             DonationAlertDispatched::dispatch($donation);
             CreatorDonationUpdated::dispatch($donation);
             Log::info('donation.paid', ['order_id' => $this->orderId]);
+            $paidDonationForMail = $donation;
+        }, 3);
 
+        if ($paidDonationForMail !== null) {
             try {
-                $creatorEmail = $donation->creator?->user?->email;
+                $creatorEmail = $paidDonationForMail->creator?->user?->email;
                 if (is_string($creatorEmail) && $creatorEmail !== '') {
-                    \Illuminate\Support\Facades\Mail::to($creatorEmail)->send(new \App\Mail\DonationReceivedMail($donation));
+                    Mail::to($creatorEmail)->send(new DonationReceivedMail($paidDonationForMail));
                 }
             } catch (\Throwable $e) {
                 Log::warning('mail.donation_received_failed', ['order_id' => $this->orderId, 'error' => $e->getMessage()]);
             }
-        }, 3);
+        }
     }
 
     private function handleReversal(Donation $donation, WalletService $wallet, string $state, array $remote): void

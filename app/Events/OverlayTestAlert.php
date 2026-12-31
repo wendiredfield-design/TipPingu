@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Events;
 
 use Illuminate\Broadcasting\Channel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 
-class OverlayTestAlert implements ShouldBroadcast
+class OverlayTestAlert implements ShouldBroadcastNow
 {
     use Dispatchable;
 

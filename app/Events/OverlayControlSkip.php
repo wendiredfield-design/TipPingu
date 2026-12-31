@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Events;
 
 use Illuminate\Broadcasting\Channel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
-class OverlayControlSkip implements ShouldBroadcast, ShouldDispatchAfterCommit
+class OverlayControlSkip implements ShouldBroadcastNow, ShouldDispatchAfterCommit
 {
     use Dispatchable;
 

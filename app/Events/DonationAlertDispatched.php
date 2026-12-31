@@ -6,11 +6,11 @@ namespace App\Events;
 
 use App\Models\Donation;
 use Illuminate\Broadcasting\Channel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
-class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCommit
+class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfterCommit
 {
     use Dispatchable;
 
@@ -48,6 +48,7 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
                 'url' => $d->video_url,
                 'embed_url' => $embedUrl,
                 'provider' => $d->video_provider,
+                'start_seconds' => $mediaType === 'video_link' ? max(0, (int) ($d->video_start_seconds ?? 0)) : 0,
             ];
         }
 
@@ -70,6 +71,7 @@ class DonationAlertDispatched implements ShouldBroadcast, ShouldDispatchAfterCom
             'tts' => $creator->tts_enabled,
             'media_type' => $mediaType,
             'play_duration' => $playDuration,
+            'video_start_seconds' => $mediaType === 'video_link' ? max(0, (int) ($d->video_start_seconds ?? 0)) : 0,
             'media' => $media,
         ];
     }

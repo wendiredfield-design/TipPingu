@@ -29,6 +29,7 @@ class Donation extends Model
         'video_url',
         'video_provider',
         'video_embed_url',
+        'video_start_seconds',
         'media_asset_id',
         'payment_url_or_qr',
         'payment_details',
@@ -43,6 +44,7 @@ class Donation extends Model
             'fee_amount' => 'decimal:2',
             'net_amount' => 'decimal:2',
             'refund_amount' => 'decimal:2',
+            'video_start_seconds' => 'integer',
             'fee_bearer' => FeeBearer::class,
             'mdr_rate' => 'decimal:6',
             'status' => DonationStatus::class,
@@ -82,6 +84,7 @@ class Donation extends Model
             'video_url' => $this->video_url,
             'video_provider' => $this->video_provider,
             'video_embed_url' => $this->video_embed_url,
+            'video_start_seconds' => (int) ($this->video_start_seconds ?? 0),
             'audio' => $this->mediaAsset?->toPublicArray($ttlMinutes),
         ];
     }

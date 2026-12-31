@@ -34,8 +34,8 @@ Route::post('login', [CreatorController::class, 'login'])->middleware('throttle:
 Route::post('forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1,auth_forgot_password');
 Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1,auth_reset_password');
 
-// Overlay capability-URL endpoints for Browser Source clients
-Route::middleware('throttle:60,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
+// Overlay capability-URL endpoints for Browser Source clients (3 channels × fast fallback polling)
+Route::middleware('throttle:180,1,overlay')->prefix('overlay/{token}')->controller(OverlayController::class)->group(function (): void {
     Route::get('health', 'health');
     Route::get('pending', 'pending');
     Route::post('ack/{id}', 'ack');

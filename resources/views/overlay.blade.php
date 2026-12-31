@@ -52,6 +52,57 @@
             background: rgba(8, 8, 8, 0.76);
             box-shadow: none;
         }
+        #box[data-channel="music"] {
+            max-width: min(520px, 100%);
+            border-color: rgba(16, 185, 129, 0.65);
+            background: linear-gradient(155deg, rgba(6, 26, 22, 0.96) 0%, rgba(8, 12, 14, 0.97) 100%);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 38px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+        #box[data-channel="music"] #accentBar {
+            background: linear-gradient(90deg, #10B981, #FDE047, #10B981);
+            box-shadow: 0 0 14px rgba(16, 185, 129, 0.7);
+            width: 120px;
+        }
+        #box[data-channel="music"] #mediaTag {
+            color: #6EE7B7;
+            background: rgba(16, 185, 129, 0.18);
+            border-color: rgba(16, 185, 129, 0.48);
+        }
+        #musicEq {
+            display: inline-flex;
+            align-items: flex-end;
+            gap: 3px;
+            height: 14px;
+            margin-left: 4px;
+        }
+        #musicEq span {
+            width: 3px;
+            border-radius: 9999px;
+            background: #10B981;
+            animation: eqBounce 0.9s ease-in-out infinite alternate;
+        }
+        #musicEq span:nth-child(2) { animation-delay: 0.2s; background: #FDE047; }
+        #musicEq span:nth-child(3) { animation-delay: 0.4s; }
+        #musicEq span:nth-child(4) { animation-delay: 0.15s; background: #34D399; }
+        @keyframes eqBounce {
+            from { height: 4px; }
+            to { height: 14px; }
+        }
+        #musicProgressWrap {
+            margin-top: 12px;
+            height: 4px;
+            width: 100%;
+            overflow: hidden;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.12);
+        }
+        #musicProgressBar {
+            height: 100%;
+            width: 0%;
+            border-radius: 9999px;
+            background: linear-gradient(90deg, #10B981, #FDE047);
+            transition: width linear;
+        }
         #accentBar {
             height: 3px;
             width: 84px;
@@ -102,19 +153,22 @@
 </head>
 <body>
 <main id="stage" data-position="{{ $settings['position'] }}">
-    <div id="box" data-theme="{{ $settings['theme'] }}" data-font="{{ $settings['font_family'] }}" data-animation="{{ $settings['animation'] }}" role="status" aria-live="polite">
+    <div id="box" data-channel="{{ $channel ?? 'alert' }}" data-theme="{{ $settings['theme'] }}" data-font="{{ $settings['font_family'] }}" data-animation="{{ $settings['animation'] }}" role="status" aria-live="polite">
         <div id="accentBar"></div>
         <div id="brandRow">
             <img src="{{ asset('assets/tippingu-logo.png') }}" alt="TipPingu">
             <span>
                 @if (($channel ?? 'alert') === 'music')
-                    TipPingu Musik
+                    Now Playing • Musik YT
                 @elseif (($channel ?? 'alert') === 'mediashare')
                     TipPingu Mediashare
                 @else
                     TipPingu Alert
                 @endif
             </span>
+            @if (($channel ?? 'alert') === 'music')
+                <span id="musicEq" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            @endif
         </div>
         <div id="headline"></div>
         <div id="message"></div>
@@ -122,6 +176,12 @@
         <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
             <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
         </div>
+        <div id="directVideoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
+            <video id="directVideoPlayer" playsinline autoplay style="width:100%;height:100%;object-fit:contain;"></video>
+        </div>
+        @if (($channel ?? 'alert') === 'music')
+            <div id="musicProgressWrap" hidden><div id="musicProgressBar"></div></div>
+        @endif
         <div id="testTag" hidden>TEST ALERT</div>
     </div>
 </main>
@@ -139,6 +199,10 @@ const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
 const videoWrap = document.getElementById('videoWrap');
 const videoFrame = document.getElementById('videoFrame');
+const directVideoWrap = document.getElementById('directVideoWrap');
+const directVideoPlayer = document.getElementById('directVideoPlayer');
+const musicProgressWrap = document.getElementById('musicProgressWrap');
+const musicProgressBar = document.getElementById('musicProgressBar');
 const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
 
@@ -246,33 +310,107 @@ function next() {
     testTag.hidden = !alert.is_test;
 
     const mediaType = alert.media_type || 'text';
+    const provider = String(alert.media?.provider || '').toLowerCase();
+    const startSec = Math.max(0, Number(alert.video_start_seconds ?? alert.media?.start_seconds ?? 0));
     const rawEmbed = typeof alert.media?.embed_url === 'string' ? alert.media.embed_url : '';
-    const safeEmbedUrl = rawEmbed.startsWith('https://www.youtube-nocookie.com/embed/') || rawEmbed.startsWith('https://player.vimeo.com/video/')
-        ? rawEmbed
-        : '';
+    const allowedEmbedPrefixes = [
+        'https://www.youtube-nocookie.com/embed/',
+        'https://player.vimeo.com/video/',
+        'https://www.tiktok.com/player/v1/',
+        'https://www.instagram.com/',
+        'https://www.dailymotion.com/embed/video/',
+        'https://streamable.com/e/',
+        'https://www.facebook.com/plugins/video.php?',
+        'https://player.twitch.tv/',
+        'https://clips.twitch.tv/embed',
+    ];
+    let safeEmbedUrl = allowedEmbedPrefixes.some((p) => rawEmbed.startsWith(p)) ? rawEmbed : '';
+    if (safeEmbedUrl && (safeEmbedUrl.startsWith('https://player.twitch.tv/') || safeEmbedUrl.startsWith('https://clips.twitch.tv/embed'))) {
+        try {
+            const tu = new URL(safeEmbedUrl);
+            tu.searchParams.set('parent', location.hostname || 'localhost');
+            safeEmbedUrl = tu.toString();
+        } catch (_) {}
+    }
 
-    if ((mediaType === 'video_link' || mediaType === 'music') && safeEmbedUrl) {
+    const fmtBadgeTime = (sec) => {
+        const s = Math.max(0, Math.floor(sec));
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    };
+    const fmtBadgeDur = (sec) => {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return m > 0 ? `${m} mnt ${rem} dtk` : `${rem} dtk`;
+    };
+    const providerLabels = {
+        youtube: 'YouTube',
+        vimeo: 'Vimeo',
+        tiktok: 'TikTok',
+        instagram: 'Instagram',
+        twitch: 'Twitch',
+        dailymotion: 'Dailymotion',
+        streamable: 'Streamable',
+        facebook: 'Facebook',
+        direct_video: 'Video',
+        other: 'Video Eksternal',
+    };
+    const rawPlayDuration = Number(alert.play_duration || 0);
+    const metaParts = [];
+    if (startSec > 0 && mediaType === 'video_link') metaParts.push(`Mulai ${fmtBadgeTime(startSec)}`);
+    if (rawPlayDuration >= 5) metaParts.push(fmtBadgeDur(rawPlayDuration));
+    const metaSuffix = metaParts.length ? ` • ${metaParts.join(' • ')}` : '';
+
+    if (mediaType === 'video_link' && provider === 'direct_video' && alert.media?.url?.startsWith('https://') && directVideoWrap && directVideoPlayer) {
         mediaTag.hidden = false;
-        mediaTag.textContent = mediaType === 'music' ? 'Musik YouTube' : 'Mediashare YouTube';
-        const sep = safeEmbedUrl.includes('?') ? '&' : '?';
-        videoFrame.src = `${safeEmbedUrl}${sep}autoplay=1`;
+        mediaTag.textContent = `Mediashare Video${metaSuffix}`;
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
+        directVideoWrap.hidden = false;
+        directVideoPlayer.src = alert.media.url;
+        directVideoPlayer.onloadedmetadata = () => {
+            if (startSec > 0 && Number.isFinite(directVideoPlayer.duration)) {
+                directVideoPlayer.currentTime = Math.min(startSec, Math.max(0, directVideoPlayer.duration - 1));
+            }
+        };
+        directVideoPlayer.play?.().catch(() => {});
+    } else if ((mediaType === 'video_link' || mediaType === 'music') && safeEmbedUrl) {
+        mediaTag.hidden = false;
+        if (mediaType === 'music') {
+            mediaTag.textContent = `Musik YouTube Full${rawPlayDuration >= 5 ? ` • maks ${fmtBadgeDur(rawPlayDuration)}` : ''}`;
+        } else {
+            const pLabel = providerLabels[provider] || 'Video';
+            mediaTag.textContent = `Mediashare ${pLabel}${metaSuffix}`;
+        }
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
+        const [basePart, hashPart] = safeEmbedUrl.split('#');
+        const sep = basePart.includes('?') ? '&' : '?';
+        let finalSrc = basePart.includes('autoplay=') ? basePart : `${basePart}${sep}autoplay=1`;
+        if (hashPart) finalSrc += `#${hashPart}`;
+        videoFrame.src = finalSrc;
         videoWrap.hidden = false;
     } else if (mediaType === 'video_link' || mediaType === 'music') {
         mediaTag.hidden = false;
-        mediaTag.textContent = mediaType === 'music' ? 'Request Musik' : 'Lampiran video';
+        const pLabel = providerLabels[provider] || 'Video';
+        mediaTag.textContent = mediaType === 'music' ? 'Request Musik YouTube' : `Mediashare ${pLabel}${metaSuffix}`;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
     } else if ((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url) {
         mediaTag.hidden = false;
-        mediaTag.textContent = mediaType === 'voice_note'
-            ? 'Voice Note'
-            : 'Audio';
+        mediaTag.textContent = (mediaType === 'voice_note' ? 'Voice Note' : 'Audio') + metaSuffix;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
     } else {
         mediaTag.hidden = true;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
     }
 
     box.classList.add('on');
@@ -280,7 +418,7 @@ function next() {
     chime();
 
     const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio') && alert.media?.url);
-    let spoken = hasAudioMedia || !(alert.tts && window.speechSynthesis);
+    let spoken = hasAudioMedia || mediaType === 'music' || !(alert.tts && window.speechSynthesis);
     let mediaDone = !hasAudioMedia;
     let waited = false;
 
@@ -288,11 +426,23 @@ function next() {
         if (spoken && mediaDone && waited && current === alert) end(true);
     };
 
-    const rawPlayDuration = Number(alert.play_duration || 0);
     const isLongMedia = mediaType === 'music' || mediaType === 'video_link' || mediaType === 'voice_note' || mediaType === 'audio';
     const duration = (isLongMedia && rawPlayDuration >= 5)
         ? Math.min(1800, rawPlayDuration) * 1000
         : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
+    if (musicProgressWrap && musicProgressBar) {
+        if (mediaType === 'music') {
+            musicProgressWrap.hidden = false;
+            musicProgressBar.style.transitionDuration = '0ms';
+            musicProgressBar.style.width = '0%';
+            requestAnimationFrame(() => {
+                musicProgressBar.style.transitionDuration = `${duration}ms`;
+                musicProgressBar.style.width = '100%';
+            });
+        } else {
+            musicProgressWrap.hidden = true;
+        }
+    }
     alert.timers = [
         setTimeout(() => { waited = true; finish(); }, duration),
         setTimeout(() => current === alert && end(true), duration + 5000),
@@ -355,6 +505,16 @@ function end(played) {
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
     } catch (_) {}
+    try {
+        directVideoPlayer?.pause?.();
+        directVideoPlayer?.removeAttribute?.('src');
+        if (directVideoWrap) directVideoWrap.hidden = true;
+    } catch (_) {}
+    if (musicProgressWrap && musicProgressBar) {
+        musicProgressWrap.hidden = true;
+        musicProgressBar.style.transitionDuration = '0ms';
+        musicProgressBar.style.width = '0%';
+    }
     box.classList.remove('on');
     done.set(alert.id, Date.now());
     if (played && !alert.is_test) ack(alert.id, 'played');
@@ -393,6 +553,14 @@ function sync() {
         .catch(reportPollingFailure);
 }
 
+let wsConnected = false;
+let pollIntervalId = null;
+
+function scheduleFastPoll(intervalMs) {
+    if (pollIntervalId) clearInterval(pollIntervalId);
+    pollIntervalId = setInterval(sync, intervalMs);
+}
+
 // Subscribe via Laravel Echo + Reverb bundled by Vite
 if (preview) {
     add({
@@ -400,7 +568,7 @@ if (preview) {
         name: 'Donatur Contoh',
         amount: 25000,
         message: 'Terima kasih atas dukungannya!',
-        media_type: 'text',
+        media_type: overlayChannel === 'music' ? 'music' : (overlayChannel === 'mediashare' ? 'video_link' : 'text'),
         is_test: true,
     });
 } else if (token && window.Echo) {
@@ -420,9 +588,13 @@ if (preview) {
         conn.bind('state_change', ({ current: state }) => {
             clearTimeout(timer);
             if (state === 'connected') {
+                wsConnected = true;
                 delay = 1000;
+                scheduleFastPoll(15000);
                 sync();
             } else if (['unavailable', 'failed', 'disconnected'].includes(state)) {
+                wsConnected = false;
+                scheduleFastPoll(2500);
                 timer = setTimeout(() => conn.connect?.(), delay);
                 delay = Math.min(delay * 2, 30000);
             }
@@ -431,7 +603,8 @@ if (preview) {
 }
 
 if (!preview) {
-    setInterval(sync, 20000);
+    // Fast 2.5s polling fallback guarantees < 7s overlay arrival even if Reverb WS drops
+    scheduleFastPoll(wsConnected ? 15000 : 2500);
     sync();
 }
 </script>
