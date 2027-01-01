@@ -245,4 +245,30 @@ class TipPinguUpgradeTest extends TestCase
 
         Event::assertDispatched(OverlayControlEvent::class);
     }
+
+    public function test_overlay_unifies_tiktok_with_youtube_and_has_audio_unlock_and_sequential_tts(): void
+    {
+        $overlay = (string) file_get_contents(resource_path('views/overlay.blade.php'));
+        $this->assertStringNotContainsString("videoWrap.style.aspectRatio = '9 / 16'", $overlay);
+        $this->assertStringContainsString("videoWrap.style.aspectRatio = '16 / 9'", $overlay);
+        $this->assertStringContainsString('id="audioUnlockBtn"', $overlay);
+        $this->assertStringContainsString('triggerMediaAfterTts', $overlay);
+        $this->assertStringContainsString('effectiveAudioVolume', $overlay);
+    }
+
+    public function test_donate_page_launches_midtrans_immediately_and_has_remember_me(): void
+    {
+        $donate = (string) file_get_contents(resource_path('views/donate.blade.php'));
+        $launchPos = strpos($donate, 'const redirected = launchMidtransImmediately(data);');
+        $showAfterPos = strpos($donate, 'showPayment(data);', (int) $launchPos);
+
+        $this->assertNotFalse($launchPos);
+        $this->assertNotFalse($showAfterPos);
+        $this->assertLessThan($showAfterPos, $launchPos);
+
+        $this->assertStringContainsString('id="rememberDonorCheck"', $donate);
+        $this->assertStringContainsString('Ingat saya', $donate);
+        $this->assertStringContainsString('id="forgetDonorBtn"', $donate);
+        $this->assertStringContainsString('tippingu_remember_donor_name', $donate);
+    }
 }

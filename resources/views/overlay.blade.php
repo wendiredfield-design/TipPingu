@@ -189,6 +189,7 @@
             <div id="musicProgressWrap" hidden><div id="musicProgressBar"></div></div>
         @endif
         <div id="testTag" hidden>TEST ALERT</div>
+        <button id="audioUnlockBtn" type="button" hidden style="margin-top:12px;padding:8px 16px;border-radius:9999px;border:1px solid #E32636;background:rgba(181,18,27,0.85);color:#fff;font-size:12px;font-weight:700;cursor:pointer;pointer-events:auto;">Aktifkan Audio Overlay</button>
     </div>
 </main>
 <audio id="mediaPlayer" hidden></audio>
@@ -217,10 +218,42 @@ const musicProgressBar = document.getElementById('musicProgressBar');
 const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
 const ttsPlayer = document.getElementById('ttsPlayer');
+const audioUnlockBtn = document.getElementById('audioUnlockBtn');
+let audioUnlocked = true;
 let controlState = { paused: false, muted: false, stopped: false, autoplay: true };
 let ttsSettings = { provider: 'auto', voice_gender: 'female', language: 'id-ID', rate: 0.96, pitch: 0.0, volume: 85, max_length: 200 };
 let pausedAtMs = null;
 let remainingDurationMs = 0;
+
+function effectiveAudioVolume() {
+    const base = Number(settings.volume);
+    const pct = Number.isFinite(base) ? base : 70;
+    return Math.max(0, Math.min(1, pct / 100));
+}
+
+function showAudioUnlockButton() {
+    audioUnlocked = false;
+    if (audioUnlockBtn) audioUnlockBtn.hidden = false;
+}
+
+audioUnlockBtn?.addEventListener('click', () => {
+    audioUnlocked = true;
+    audioUnlockBtn.hidden = true;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            audio ??= new AudioCtx();
+            audio.resume?.().catch(() => {});
+        }
+    } catch (_) {}
+    const vol = effectiveAudioVolume();
+    [mediaPlayer, ttsPlayer, directVideoPlayer].forEach((el) => {
+        if (!el) return;
+        el.muted = Boolean(controlState.muted);
+        el.volume = vol;
+        if (el.getAttribute('src')) el.play?.().catch(() => {});
+    });
+});
 
 // Convert integer Rupiah amount into natural Indonesian words for clearer TTS pronunciation
 function terbilangId(n) {
@@ -344,10 +377,11 @@ function applyControlState(nextControl) {
     const wasPaused = Boolean(controlState.paused);
     controlState = { ...controlState, ...nextControl };
     const effectiveMuted = Boolean(controlState.muted);
+    const vol = effectiveAudioVolume();
 
-    if (mediaPlayer) mediaPlayer.muted = effectiveMuted;
-    if (ttsPlayer) ttsPlayer.muted = effectiveMuted;
-    if (directVideoPlayer) directVideoPlayer.muted = effectiveMuted;
+    if (mediaPlayer) { mediaPlayer.muted = effectiveMuted; mediaPlayer.volume = vol; }
+    if (ttsPlayer) { ttsPlayer.muted = effectiveMuted; ttsPlayer.volume = vol; }
+    if (directVideoPlayer) { directVideoPlayer.muted = effectiveMuted; directVideoPlayer.volume = vol; }
 
     if (controlState.stopped) {
         if (current) end(false);
@@ -482,26 +516,23 @@ function next() {
     ];
     const isSafeInstagramEmbed = /^https:\/\/www\.instagram\.com\/(?:reel|p|tv)\/[A-Za-z0-9_-]{5,30}\/embed\/$/.test(rawEmbed);
     let safeEmbedUrl = (isSafeInstagramEmbed || allowedEmbedPrefixes.some((p) => rawEmbed.startsWith(p))) ? rawEmbed : '';
-    const isVerticalEmbed = provider === 'tiktok' || provider === 'instagram';
     const isAudioEmbed = provider === 'spotify' || provider === 'apple_music';
+    // Unify ALL video/social embeds (YouTube, TikTok, Instagram, Facebook, Twitch, Vimeo, etc.)
+    // to use the exact same 16:9 container UI, width, radius, spacing, and border as YouTube.
     if (videoWrap) {
-        if (isVerticalEmbed) {
-            videoWrap.style.aspectRatio = '9 / 16';
-            videoWrap.style.width = 'min(270px, 100%)';
-            videoWrap.style.maxHeight = '460px';
-            videoWrap.style.margin = '12px auto 0';
-        } else if (isAudioEmbed) {
+        videoWrap.style.width = '100%';
+        videoWrap.style.maxHeight = '';
+        videoWrap.style.margin = '12px 0 0';
+        videoWrap.style.overflow = 'hidden';
+        videoWrap.style.borderRadius = '10px';
+        videoWrap.style.border = '1px solid rgba(255,255,255,0.12)';
+        videoWrap.style.background = '#000';
+        if (isAudioEmbed) {
             videoWrap.style.aspectRatio = '';
             videoWrap.style.height = '160px';
-            videoWrap.style.width = '100%';
-            videoWrap.style.maxHeight = '';
-            videoWrap.style.margin = '12px 0 0';
         } else {
             videoWrap.style.aspectRatio = '16 / 9';
             videoWrap.style.height = '';
-            videoWrap.style.width = '100%';
-            videoWrap.style.maxHeight = '';
-            videoWrap.style.margin = '12px 0 0';
         }
     }
     if (safeEmbedUrl && (safeEmbedUrl.startsWith('https://player.twitch.tv/') || safeEmbedUrl.startsWith('https://clips.twitch.tv/embed'))) {
@@ -546,9 +577,45 @@ function next() {
     if (rawPlayDuration >= 5) metaParts.push(fmtBadgeDur(rawPlayDuration));
     const metaSuffix = metaParts.length ? ` • ${metaParts.join(' • ')}` : '';
 
+    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url);
+    const hasVideoUpload = Boolean((mediaType === 'video_upload' || (mediaType === 'video_link' && provider === 'direct_video')) && alert.media?.url && directVideoWrap && directVideoPlayer);
+    const hasIframeMedia = Boolean((mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') && safeEmbedUrl);
+    const speechText = buildSpeechText(alert);
+    const effMuted = Boolean(controlState.muted);
+    const effVol = effectiveAudioVolume();
+    const shouldSpeak = Boolean(alert.tts && !hasAudioMedia && mediaType !== 'music' && settings.sound_enabled && !effMuted && effVol > 0 && speechText);
+    let pendingIframeSrc = '';
+
     if (imageWrap) imageWrap.hidden = true;
     if (imageMediaEl) imageMediaEl.removeAttribute('src');
     if (linkCardWrap) linkCardWrap.hidden = true;
+
+    const startDirectVideo = () => {
+        if (!hasVideoUpload || current !== alert) return;
+        videoFrame.removeAttribute('src');
+        videoWrap.hidden = true;
+        directVideoWrap.hidden = false;
+        directVideoPlayer.muted = effMuted;
+        directVideoPlayer.volume = effVol;
+        directVideoPlayer.src = alert.media.url;
+        directVideoPlayer.onloadedmetadata = () => {
+            if (startSec > 0 && Number.isFinite(directVideoPlayer.duration)) {
+                directVideoPlayer.currentTime = Math.min(startSec, Math.max(0, directVideoPlayer.duration - 1));
+            }
+        };
+        directVideoPlayer.play?.().catch((err) => {
+            console.warn('TipPingu overlay video autoplay blocked or failed.', err);
+            if (err?.name === 'NotAllowedError') showAudioUnlockButton();
+        });
+    };
+
+    const startIframeMedia = () => {
+        if (!hasIframeMedia || !pendingIframeSrc || current !== alert) return;
+        if (directVideoWrap) directVideoWrap.hidden = true;
+        if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
+        videoFrame.src = pendingIframeSrc;
+        videoWrap.hidden = false;
+    };
 
     if ((mediaType === 'image' || (mediaType === 'video_link' && provider === 'direct_image')) && alert.media?.url && imageWrap && imageMediaEl) {
         mediaTag.hidden = false;
@@ -558,21 +625,13 @@ function next() {
         if (directVideoWrap) directVideoWrap.hidden = true;
         imageMediaEl.src = alert.media.url;
         imageWrap.hidden = false;
-    } else if ((mediaType === 'video_upload' || (mediaType === 'video_link' && provider === 'direct_video')) && alert.media?.url && directVideoWrap && directVideoPlayer) {
+    } else if (hasVideoUpload) {
         mediaTag.hidden = false;
         mediaTag.textContent = `Mediashare Video${metaSuffix}`;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
-        directVideoWrap.hidden = false;
-        directVideoPlayer.muted = Boolean(controlState.muted);
-        directVideoPlayer.src = alert.media.url;
-        directVideoPlayer.onloadedmetadata = () => {
-            if (startSec > 0 && Number.isFinite(directVideoPlayer.duration)) {
-                directVideoPlayer.currentTime = Math.min(startSec, Math.max(0, directVideoPlayer.duration - 1));
-            }
-        };
-        directVideoPlayer.play?.().catch(() => {});
-    } else if ((mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') && safeEmbedUrl) {
+        if (!shouldSpeak) startDirectVideo();
+    } else if (hasIframeMedia) {
         mediaTag.hidden = false;
         if (mediaType === 'music') {
             mediaTag.textContent = `Musik YouTube Full${rawPlayDuration >= 5 ? ` • maks ${fmtBadgeDur(rawPlayDuration)}` : ''}`;
@@ -586,8 +645,8 @@ function next() {
         const sep = basePart.includes('?') ? '&' : '?';
         let finalSrc = basePart.includes('autoplay=') || isAudioEmbed || provider === 'twitter' ? basePart : `${basePart}${sep}autoplay=1`;
         if (hashPart) finalSrc += `#${hashPart}`;
-        videoFrame.src = finalSrc;
-        videoWrap.hidden = false;
+        pendingIframeSrc = finalSrc;
+        if (!shouldSpeak) startIframeMedia();
     } else if (mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') {
         mediaTag.hidden = false;
         const pLabel = providerLabels[provider] || 'Tautan';
@@ -600,7 +659,7 @@ function next() {
             linkCardText.textContent = `${pLabel}: buka tautan asli melalui dashboard kreator.`;
             linkCardWrap.hidden = false;
         }
-    } else if ((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url) {
+    } else if (hasAudioMedia) {
         mediaTag.hidden = false;
         mediaTag.textContent = (mediaType === 'voice_note' ? 'Voice Note' : 'Audio') + metaSuffix;
         videoFrame.removeAttribute('src');
@@ -619,9 +678,6 @@ function next() {
     if (!alert.is_test) ack(alert.id, 'playing');
     chime();
 
-    const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url);
-    const speechText = buildSpeechText(alert);
-    const shouldSpeak = Boolean(alert.tts && !hasAudioMedia && mediaType !== 'music' && settings.sound_enabled && !controlState.muted && Number(settings.volume) > 0 && speechText);
     let spoken = !shouldSpeak;
     let mediaDone = !hasAudioMedia;
     let waited = false;
@@ -654,6 +710,8 @@ function next() {
     ];
 
     if (hasAudioMedia) {
+        mediaPlayer.muted = effMuted;
+        mediaPlayer.volume = effVol;
         mediaPlayer.src = alert.media.url;
         mediaPlayer.onended = () => { mediaDone = true; finish(); };
         mediaPlayer.onerror = () => {
@@ -665,35 +723,50 @@ function next() {
             if (current !== alert) return;
             mediaPlayer.play().catch((error) => {
                 console.warn('TipPingu overlay media could not be played.', error);
+                if (error?.name === 'NotAllowedError') showAudioUnlockButton();
                 mediaDone = true;
                 finish();
             });
         }, 750);
     } else if (!spoken) {
+        let mediaStartedAfterTts = false;
+        const triggerMediaAfterTts = () => {
+            if (mediaStartedAfterTts || current !== alert) return;
+            mediaStartedAfterTts = true;
+            if (hasVideoUpload) startDirectVideo();
+            else if (hasIframeMedia) startIframeMedia();
+        };
         const doneSpeaking = () => {
             spoken = true;
+            triggerMediaAfterTts();
             finish();
         };
+        // Safety fallback so video still starts even if TTS stalls
+        if (hasVideoUpload || hasIframeMedia) {
+            alert.timers.push(setTimeout(triggerMediaAfterTts, 8000));
+        }
         setTimeout(() => {
             if (current !== alert) return;
-            // Prefer natural Indonesian TTS MP3 from server (clearer in OBS & TikTok LIVE Studio),
-            // automatically falling back to best available browser id-ID voice if offline/unavailable.
             if (api && ttsPlayer) {
-                ttsPlayer.volume = Math.max(0, Math.min(1, (Number(settings.volume) || 70) / 100));
+                ttsPlayer.muted = effMuted;
+                ttsPlayer.volume = effVol;
                 ttsPlayer.onended = doneSpeaking;
                 ttsPlayer.onerror = () => {
+                    console.warn('TipPingu server TTS failed; falling back to browser speech.');
                     ttsPlayer.removeAttribute('src');
                     speakWithBrowserFallback(speechText, alert, doneSpeaking);
                 };
                 ttsPlayer.src = `${api}/tts?text=${encodeURIComponent(speechText)}`;
-                ttsPlayer.play().catch(() => {
+                ttsPlayer.play().catch((err) => {
+                    console.warn('TipPingu server TTS playback blocked or failed; falling back.', err);
+                    if (err?.name === 'NotAllowedError') showAudioUnlockButton();
                     ttsPlayer.removeAttribute('src');
                     speakWithBrowserFallback(speechText, alert, doneSpeaking);
                 });
             } else {
                 speakWithBrowserFallback(speechText, alert, doneSpeaking);
             }
-        }, 550);
+        }, 450);
     }
 }
 

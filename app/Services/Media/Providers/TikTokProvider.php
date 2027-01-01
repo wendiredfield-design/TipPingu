@@ -44,7 +44,7 @@ class TikTokProvider extends AbstractMediaProvider
     public function extractEmbedFromPath(string $path): ?string
     {
         if (preg_match('#/(?:video|v)/(\d{10,25})(?:$|/|\?)#', $path, $m) === 1) {
-            return "https://www.tiktok.com/player/v1/{$m[1]}?music_info=0&description=0&controls=1";
+            return "https://www.tiktok.com/player/v1/{$m[1]}?music_info=0&description=0&controls=1&autoplay=1";
         }
 
         return null;

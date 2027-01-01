@@ -34,6 +34,15 @@
                     <input id="donor_name" name="donor_name" type="text" maxlength="50" required
                            placeholder="Contoh: Budi"
                            class="sk-input">
+                    <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-sk-secondary select-none">
+                            <input id="rememberDonorCheck" type="checkbox" class="h-4 w-4 accent-[#E32636]">
+                            <span>Ingat saya</span>
+                        </label>
+                        <button id="forgetDonorBtn" type="button" hidden class="text-[11px] font-medium text-[#FF8A93] hover:underline">
+                            Hapus nama tersimpan
+                        </button>
+                    </div>
                 </div>
 
                 <div>
@@ -1392,6 +1401,89 @@
             sessionStorage.removeItem(idempotencyFingerprintStorageKey);
         }
 
+        function launchMidtransImmediately(data) {
+            const details = data?.payment_details || {};
+            const actions = Array.isArray(details.actions) ? details.actions : [];
+
+            // 1. Midtrans Snap popup or hosted redirect — open immediately without waiting on status screen
+            if (typeof details.snap_token === 'string' && details.snap_token !== '') {
+                snapPaymentToken = details.snap_token;
+                if (snapClientReady()) {
+                    snapPaymentButton.click();
+                    return true;
+                }
+                if (typeof details.redirect_url === 'string' && /^https:\/\/app(?:\.sandbox)?\.midtrans\.com\/snap\/v2\/vtweb\//i.test(details.redirect_url)) {
+                    try {
+                        window.location?.assign?.(details.redirect_url);
+                    } catch (_) {}
+                    return true;
+                }
+            }
+
+            // 2. Direct e-wallet redirect / deeplink (ShopeePay / GoPay without QR image)
+            if (data?.payment_type === 'shopeepay' || (data?.payment_type === 'gopay' && !data?.payment_url_or_qr)) {
+                const redirectAction = actions.find((item) =>
+                    ['web_redirect', 'deeplink-redirect', 'redirect_url'].includes(item.name) && /^https:\/\//i.test(item.url || '')
+                );
+                if (redirectAction?.url) {
+                    try {
+                        window.location?.assign?.(redirectAction.url);
+                    } catch (_) {}
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        const REMEMBER_DONOR_KEY = 'tippingu_remember_donor_name';
+        const donorNameInput = document.getElementById('donor_name');
+        const rememberDonorCheck = document.getElementById('rememberDonorCheck');
+        const forgetDonorBtn = document.getElementById('forgetDonorBtn');
+
+        function loadRememberedDonor() {
+            try {
+                const saved = window.localStorage?.getItem?.(REMEMBER_DONOR_KEY) || '';
+                if (saved && donorNameInput) {
+                    donorNameInput.value = saved;
+                    if (rememberDonorCheck) rememberDonorCheck.checked = true;
+                    if (forgetDonorBtn) forgetDonorBtn.hidden = false;
+                }
+            } catch (_) {}
+        }
+
+        function syncRememberedDonorOnSubmit() {
+            try {
+                if (rememberDonorCheck?.checked) {
+                    const val = String(donorNameInput?.value || '').trim().slice(0, 50);
+                    if (val) {
+                        window.localStorage?.setItem?.(REMEMBER_DONOR_KEY, val);
+                        if (forgetDonorBtn) forgetDonorBtn.hidden = false;
+                    }
+                } else {
+                    window.localStorage?.removeItem?.(REMEMBER_DONOR_KEY);
+                    if (forgetDonorBtn) forgetDonorBtn.hidden = true;
+                }
+            } catch (_) {}
+        }
+
+        rememberDonorCheck?.addEventListener('change', () => {
+            if (!rememberDonorCheck.checked) {
+                try { window.localStorage?.removeItem?.(REMEMBER_DONOR_KEY); } catch (_) {}
+                if (forgetDonorBtn) forgetDonorBtn.hidden = true;
+            }
+        });
+
+        forgetDonorBtn?.addEventListener('click', () => {
+            try { window.localStorage?.removeItem?.(REMEMBER_DONOR_KEY); } catch (_) {}
+            if (donorNameInput) donorNameInput.value = '';
+            if (rememberDonorCheck) rememberDonorCheck.checked = false;
+            forgetDonorBtn.hidden = true;
+            donorNameInput?.focus?.();
+        });
+
+        loadRememberedDonor();
+
         newDonationBtn.addEventListener('click', () => {
             history.replaceState(null, '', location.pathname);
             formSection.hidden = false;
@@ -1403,6 +1495,7 @@
             snapPayInProgress = false;
             snapPaymentButton.disabled = false;
             donateForm.reset();
+            loadRememberedDonor();
             setMediaType('text');
             clearVoiceNote();
             clearAudioUpload();
@@ -1517,10 +1610,23 @@
                     throw error;
                 }
 
+                syncRememberedDonorOnSubmit();
+                const redirected = launchMidtransImmediately(data);
                 history.replaceState(null, '', `${location.pathname}?order=${encodeURIComponent(data.order_id)}`);
-                showPayment(data);
-                showToast('Transaksi dibuat. Selesaikan pembayaran sebelum waktu habis.', 'info', 'checkout-created');
-                paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (redirected) {
+                    const isPopup = typeof data?.payment_details?.snap_token === 'string' && data.payment_details.snap_token !== '' && snapClientReady();
+                    if (isPopup) {
+                        showPayment(data);
+                    } else {
+                        submitBtn.disabled = true;
+                        submitBtn.textContent = 'Mengalihkan ke Midtrans...';
+                    }
+                    showToast('Transaksi dibuat. Membuka halaman pembayaran Midtrans...', 'info', 'checkout-created');
+                } else {
+                    showPayment(data);
+                    showToast('Transaksi dibuat. Selesaikan pembayaran sebelum waktu habis.', 'info', 'checkout-created');
+                    paymentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
             } catch (err) {
                 const validationErrors = err?.data?.errors || err?.errors || {};
                 const correlationReference = err?.correlationId

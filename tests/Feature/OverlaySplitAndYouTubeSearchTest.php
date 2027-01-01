@@ -307,7 +307,7 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
         $resolved = $service->parse('https://vt.tiktok.com/ZSgood123/');
         $this->assertSame('tiktok', $resolved['provider']);
         $this->assertSame(
-            'https://www.tiktok.com/player/v1/7456789012345678901?music_info=0&description=0&controls=1',
+            'https://www.tiktok.com/player/v1/7456789012345678901?music_info=0&description=0&controls=1&autoplay=1',
             $resolved['embed_url'],
         );
 
