@@ -11,6 +11,17 @@ use App\Models\Creator;
 use App\Models\Donation;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+
+Route::get('/storage/avatars/{filename}', function (string $filename) {
+    $disk = Storage::disk((string) config('filesystems.avatar_disk', 'public'));
+    $path = 'avatars/'.$filename;
+    abort_unless($disk->exists($path), 404);
+
+    return response($disk->get($path), 200)
+        ->header('Content-Type', $disk->mimeType($path) ?: 'image/png')
+        ->header('Cache-Control', 'public, max-age=86400');
+})->where('filename', '[A-Za-z0-9._-]+');
 
 Route::get('/', function () {
     return view('welcome');

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -60,10 +61,20 @@ class User extends Authenticatable
         if (! is_string($path) || $path === '') {
             $creatorPath = $this->creator?->avatar_path;
             if (is_string($creatorPath) && $creatorPath !== '') {
-                return '/storage/'.ltrim($creatorPath, '/');
+                return self::resolveAvatarUrl($creatorPath);
             }
 
             return null;
+        }
+
+        return self::resolveAvatarUrl($path);
+    }
+
+    public static function resolveAvatarUrl(string $path): string
+    {
+        $diskName = (string) config('filesystems.avatar_disk', 'public');
+        if ($diskName === 's3') {
+            return Storage::disk('s3')->url(ltrim($path, '/'));
         }
 
         return '/storage/'.ltrim($path, '/');

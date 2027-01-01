@@ -111,9 +111,17 @@ class CreateDonation
                     abort(422, $e->getMessage());
                 }
 
-                if ($mediaType === 'music' && (($videoInfo['provider'] ?? null) !== 'youtube' || empty($videoInfo['embed_url']))) {
-                    abort(422, 'Musik YT harus dipilih dari hasil pencarian YouTube.');
+                if ($mediaType === 'music') {
+                    if (($videoInfo['provider'] ?? null) !== 'youtube' || empty($videoInfo['embed_url'])) {
+                        abort(422, 'Musik YT harus dipilih dari hasil pencarian YouTube.');
+                    }
+                    $musicPrice = max(1000, (int) ($creator->music_price ?? 20000));
+                    if ($requested !== $musicPrice) {
+                        abort(422, 'Harga Musik YouTube adalah Rp'.number_format($musicPrice, 0, ',', '.').' untuk satu lagu penuh.');
+                    }
                 }
+            } elseif ($mediaType === 'music') {
+                abort(422, 'Silakan cari dan pilih lagu YouTube terlebih dahulu.');
             }
 
             /** @var MediaAsset|null $mediaAsset */
@@ -358,19 +366,19 @@ class CreateDonation
         }
 
         $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
-        $maxDur = max(10, min(1800, (int) ($creator->mediashare_max_duration_seconds ?? 180)));
+        $technicalCeiling = max(60, (int) config('donation.mediashare_technical_max_seconds', 3600));
         $minAmt = max(1000, (int) ($creator->mediashare_min_amount ?? 10000));
         $rawSeconds = (int) floor(max(0, $requestedAmount) / $rate);
-        $capped = min($maxDur, $rawSeconds);
+        $capped = min($technicalCeiling, $rawSeconds);
         $approved = max(5, $capped);
 
         return [
             'duration_seconds' => $approved,
             'raw_seconds' => $rawSeconds,
             'rate_per_second' => $rate,
-            'max_duration_seconds' => $maxDur,
+            'max_duration_seconds' => $technicalCeiling,
             'min_amount' => $minAmt,
-            'is_capped' => $rawSeconds > $maxDur,
+            'is_capped' => $rawSeconds > $technicalCeiling,
             'meets_minimum' => $requestedAmount >= $minAmt && $rawSeconds >= 5,
         ];
     }

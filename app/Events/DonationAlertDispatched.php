@@ -69,12 +69,13 @@ class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfter
             $playDuration = max(30, min(1200, (int) ($creator->music_max_duration_seconds ?? 360)));
         } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
             $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
-            $maxDur = max(10, min(1800, (int) ($creator->mediashare_max_duration_seconds ?? 180)));
-            $playDuration = max(5, min($maxDur, (int) floor($amount / $rate)));
+            $technicalCeiling = max(60, (int) config('donation.mediashare_technical_max_seconds', 3600));
+            $playDuration = max(5, min($technicalCeiling, (int) floor($amount / $rate)));
         }
 
         return [
             'id' => $d->overlayQueue?->public_id,
+            'donation_id' => $d->id,
             'name' => $d->donor_name,
             'amount' => $amount,
             'message' => (string) $d->message,

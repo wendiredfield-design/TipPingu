@@ -189,7 +189,7 @@
             <div id="musicProgressWrap" hidden><div id="musicProgressBar"></div></div>
         @endif
         <div id="testTag" hidden>TEST ALERT</div>
-        <button id="audioUnlockBtn" type="button" hidden style="margin-top:12px;padding:8px 16px;border-radius:9999px;border:1px solid #E32636;background:rgba(181,18,27,0.85);color:#fff;font-size:12px;font-weight:700;cursor:pointer;pointer-events:auto;">Aktifkan Audio Overlay</button>
+        <button id="audioUnlockBtn" type="button" hidden style="margin-top:12px;padding:8px 16px;border-radius:9999px;border:1px solid #E32636;background:rgba(181,18,27,0.85);color:#fff;font-size:12px;font-weight:700;cursor:pointer;pointer-events:auto;">Aktifkan Audio Overlay (OBS: Klik Kanan Source → Interact)</button>
     </div>
 </main>
 <audio id="mediaPlayer" hidden></audio>
@@ -434,6 +434,7 @@ function speakWithBrowserFallback(text, alert, onDone) {
 
 const queue = [];
 const done = new Map();
+const doneDonations = new Map();
 let current = null;
 let audio = null;
 let lastPollingWarningAt = 0;
@@ -514,8 +515,13 @@ function add(alert) {
     for (const [id, completedAt] of done) {
         if (now - completedAt >= 300000) done.delete(id);
     }
+    for (const [did, completedAt] of doneDonations) {
+        if (now - completedAt >= 300000) doneDonations.delete(did);
+    }
     if (now - (done.get(alert.id) || 0) < 300000) return;
-    if (current?.id === alert.id || queue.some((q) => q.id === alert.id)) return;
+    if (alert.donation_id != null && now - (doneDonations.get(alert.donation_id) || 0) < 300000) return;
+    if (current?.id === alert.id || (alert.donation_id != null && current?.donation_id === alert.donation_id)) return;
+    if (queue.some((q) => q.id === alert.id || (alert.donation_id != null && q.donation_id === alert.donation_id))) return;
     alert._state = 'queued';
     queue.push(alert);
     next();
@@ -710,7 +716,7 @@ function next() {
 
     const isLongMedia = ['music', 'video_link', 'voice_note', 'audio', 'video_upload'].includes(mediaType);
     const duration = (isLongMedia && rawPlayDuration >= 5)
-        ? Math.min(1800, rawPlayDuration) * 1000
+        ? Math.min(3600, rawPlayDuration) * 1000
         : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
     remainingDurationMs = duration;
 
@@ -851,6 +857,13 @@ function next() {
                                 } catch (_) {}
                             },
                             onStateChange: (e) => {
+                                if (e.data === 1 && !effMuted) {
+                                    try {
+                                        e.target.unMute?.();
+                                        e.target.setVolume?.(Math.round(effVol * 100));
+                                        if (e.target.isMuted?.()) showAudioUnlockButton();
+                                    } catch (_) {}
+                                }
                                 if (e.data === 0) markMediaFinished('youtube_api_ended');
                             },
                             onError: () => markMediaFinished('youtube_api_error'),
@@ -1084,7 +1097,9 @@ function end(played) {
         musicProgressBar.style.width = '0%';
     }
     box.classList.remove('on');
-    done.set(alert.id, Date.now());
+    const finishedAt = Date.now();
+    done.set(alert.id, finishedAt);
+    if (alert.donation_id != null) doneDonations.set(alert.donation_id, finishedAt);
     if (played && !alert.is_test && !alert._ackedPlayed) {
         alert._ackedPlayed = true;
         ack(alert.id, 'played');
@@ -1142,6 +1157,7 @@ function scheduleFastPoll(intervalMs) {
 }
 
 // Subscribe via Laravel Echo + Reverb bundled by Vite
+let echoSubscribed = false;
 if (preview) {
     add({
         id: 'preview',
@@ -1151,7 +1167,8 @@ if (preview) {
         media_type: overlayChannel === 'music' ? 'music' : (overlayChannel === 'mediashare' ? 'video_link' : 'text'),
         is_test: true,
     });
-} else if (token && window.Echo) {
+} else if (token && window.Echo && !echoSubscribed) {
+    echoSubscribed = true;
     const channel = window.Echo.channel(`overlay.${token}`);
     channel.listen('.alert', add);
     channel.listen('.test-alert', add);

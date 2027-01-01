@@ -197,31 +197,46 @@
                     </div>
                 </div>
 
-                <!-- Musik YT Panel (khusus pencarian via YouTube Data API) -->
-                <div id="panelMusicSearch" hidden class="space-y-3 rounded-xl border border-emerald-500/30 bg-sk-bg/70 p-4">
+                <!-- Musik YT Panel (pengalaman pencarian seperti YouTube Music) -->
+                <div id="panelMusicSearch" hidden class="space-y-3 rounded-xl border border-[#E32636]/40 bg-gradient-to-b from-[#161214] to-sk-bg p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E32636] text-[11px] font-bold text-white">▶</span>
+                            <div>
+                                <p class="text-xs font-bold text-sk-text">YouTube Music</p>
+                                <p class="text-[10px] text-sk-muted">Cari &amp; pilih 1 lagu penuh untuk diputar di overlay</p>
+                            </div>
+                        </div>
+                        <span class="rounded-full border border-[#E32636]/50 bg-[#E32636]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FFB3B8]">
+                            Rp{{ number_format((int) ($creator->music_price ?? 20000), 0, ',', '.') }} / lagu
+                        </span>
+                    </div>
                     <div class="space-y-2">
-                        <label for="ytSearchInput" class="block text-xs font-medium text-sk-secondary">Cari Lagu dari YouTube (khusus pencarian API YouTube)</label>
+                        <label for="ytSearchInput" class="block text-xs font-medium text-sk-secondary">Cari Lagu, Penyanyi, atau Artis</label>
                         <div class="flex gap-2">
                             <input id="ytSearchInput" type="search" maxlength="100"
-                                   placeholder="Contoh: Sheila on 7 Dan..."
+                                   placeholder="Cari judul lagu, nama penyanyi, atau artis..."
                                    class="sk-input flex-1 text-xs">
                             <button type="button" id="ytSearchBtn" class="sk-btn sk-btn-primary shrink-0 px-3.5 py-2 text-xs">
-                                Cari
+                                Cari Lagu
                             </button>
                         </div>
-                        <p id="ytSearchStatus" class="text-[11px] text-sk-muted">Ketik judul lagu lalu klik Cari untuk memilih lagu yang akan diputar di overlay musik.</p>
-                        <div id="ytSearchResults" hidden class="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-sk-border bg-sk-card p-2"></div>
+                        <p id="ytSearchStatus" class="text-[11px] text-sk-muted">Ketik judul lagu atau nama artis lalu klik Cari Lagu.</p>
+                        <div id="ytSearchResults" hidden class="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-sk-border bg-sk-card/90 p-2"></div>
                     </div>
                     <input id="musicVideoUrlInput" type="hidden" value="">
-                    <div id="musicSelectedCard" hidden class="overflow-hidden rounded-xl border border-emerald-500/35 bg-sk-card p-3">
-                        <div class="flex items-center gap-3">
-                            <img id="musicSelectedThumb" src="" alt="" hidden class="h-14 w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/10">
+                    <div id="musicSelectedCard" hidden class="overflow-hidden rounded-xl border border-emerald-500/45 bg-sk-card p-3 shadow-lg">
+                        <div class="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+                            <img id="musicSelectedThumb" src="" alt="" hidden class="h-14 w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15">
                             <div class="min-w-0 flex-1">
-                                <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Lagu Dipilih • Musik YT</p>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Lagu Dipilih</span>
+                                    <span id="musicSelectedDuration" hidden class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sk-text"></span>
+                                </div>
                                 <p id="musicSelectedTitle" class="truncate text-xs font-semibold text-sk-text"></p>
                                 <p id="musicSelectedChannel" class="truncate text-[11px] text-sk-muted"></p>
                             </div>
-                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti</button>
+                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti Lagu</button>
                         </div>
                     </div>
                 </div>
@@ -463,6 +478,7 @@
         const musicSelectedThumb = document.getElementById('musicSelectedThumb');
         const musicSelectedTitle = document.getElementById('musicSelectedTitle');
         const musicSelectedChannel = document.getElementById('musicSelectedChannel');
+        const musicSelectedDuration = document.getElementById('musicSelectedDuration');
         const musicClearBtn = document.getElementById('musicClearBtn');
 
         const vnStartBtn = document.getElementById('vnStartBtn');
@@ -536,9 +552,7 @@
 
         const mediashareRatePerSecond = @json((int) ($creator->mediashare_rate_per_second ?? 56));
         const mediashareMinAmount = @json((int) ($creator->mediashare_min_amount ?? 10000));
-        const mediashareMaxDuration = @json((int) ($creator->mediashare_max_duration_seconds ?? 180));
         const musicPrice = @json((int) ($creator->music_price ?? 20000));
-        const musicMaxDuration = @json((int) ($creator->music_max_duration_seconds ?? 360));
         const mediaPricingHint = document.getElementById('mediaPricingHint');
 
         function fmtMediaDur(seconds) {
@@ -573,32 +587,25 @@
             if (activeMediaType === 'music') {
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
-                    const warn = currentAmount < musicPrice ? ` (kurang dari minimal!)` : '';
-                    mediaPricingHint.textContent = `Musik YT (Overlay Musik Terpisah): Rp${musicPrice.toLocaleString('id-ID')} / lagu full durasi (maks ${fmtMediaDur(musicMaxDuration)})${warn}.`;
+                    mediaPricingHint.textContent = `Harga khusus Musik YouTube: Rp${musicPrice.toLocaleString('id-ID')} untuk 1 lagu penuh (tidak dipotong tarif Mediashare per detik).`;
                 }
             } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(activeMediaType)) {
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
-                const cappedSec = Math.min(mediashareMaxDuration, rawSec);
-                const isCapped = rawSec > mediashareMaxDuration;
-                const minNeededFor5s = mediashareRatePerSecond * 5;
-                const belowMin = currentAmount < mediashareMinAmount || rawSec < 5;
-                const minInfo = belowMin
-                    ? ` · Minimal Rp${Math.max(mediashareMinAmount, minNeededFor5s).toLocaleString('id-ID')} (minimal 5 detik)`
-                    : '';
-                const capInfo = isCapped ? ' · Sudah mencapai batas maksimum' : '';
+                const effectiveMin = Math.max(mediashareMinAmount, mediashareRatePerSecond);
+                const belowMin = currentAmount < effectiveMin || rawSec < 1;
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
                     mediaPricingHint.textContent = belowMin
-                        ? `Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${minInfo}`
-                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(cappedSec)} (Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${capInfo})`;
+                        ? `Minimal nominal Mediashare: Rp${effectiveMin.toLocaleString('id-ID')} · Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`
+                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(rawSec)}. Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`;
                 }
                 if (msDurationText) {
                     msDurationText.textContent = belowMin
-                        ? `Nominal belum memenuhi minimum (minimal Rp${Math.max(mediashareMinAmount, minNeededFor5s).toLocaleString('id-ID')} untuk 5 detik)`
-                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar video selama ${fmtMediaDur(cappedSec)}`;
+                        ? `Minimal nominal Mediashare yang diperlukan: Rp${effectiveMin.toLocaleString('id-ID')}.`
+                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(rawSec)}.`;
                 }
                 if (msDurationSub) {
-                    msDurationSub.textContent = `Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${capInfo}${minInfo}`;
+                    msDurationSub.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`;
                 }
             } else if (mediaPricingHint) {
                 mediaPricingHint.hidden = true;
@@ -615,12 +622,22 @@
                 btn.className = 'media-tab sk-btn px-2 py-2 text-xs ' + (active ? 'sk-btn-primary' : 'sk-btn-ghost');
             });
 
-            if (type === 'music' && Number(amountInput.value || 0) < musicPrice) {
-                amountInput.value = musicPrice;
+            if (type === 'music') {
+                if (amountInput) {
+                    amountInput.value = musicPrice;
+                    amountInput.readOnly = true;
+                    amountInput.classList.add('opacity-80', 'cursor-not-allowed');
+                }
                 updateFeePreview();
-            } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
-                amountInput.value = mediashareMinAmount;
-                updateFeePreview();
+            } else {
+                if (amountInput) {
+                    amountInput.readOnly = false;
+                    amountInput.classList.remove('opacity-80', 'cursor-not-allowed');
+                }
+                if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
+                    amountInput.value = mediashareMinAmount;
+                    updateFeePreview();
+                }
             }
 
             panelVideoLink.hidden = type !== 'video_link';
@@ -1753,13 +1770,24 @@
                     titleEl.textContent = item.title || 'Tanpa judul';
                     const chEl = document.createElement('p');
                     chEl.className = 'truncate text-[11px] text-sk-muted';
-                    chEl.textContent = item.channel || 'YouTube';
+                    chEl.textContent = (item.channel || 'YouTube') + (item.duration_label ? ` • ${item.duration_label}` : '');
                     info.append(titleEl, chEl);
-                    btn.appendChild(info);
+                    const pickBadge = document.createElement('span');
+                    pickBadge.className = 'shrink-0 rounded-full border border-[#E32636]/40 bg-[#E32636]/15 px-2.5 py-1 text-[10px] font-bold text-[#FFB3B8]';
+                    pickBadge.textContent = 'Pilih';
+                    btn.append(info, pickBadge);
                     btn.addEventListener('click', () => {
                         if (musicVideoUrlInput) musicVideoUrlInput.value = item.url;
                         if (musicSelectedTitle) musicSelectedTitle.textContent = item.title || 'Tanpa judul';
                         if (musicSelectedChannel) musicSelectedChannel.textContent = item.channel || 'YouTube';
+                        if (musicSelectedDuration) {
+                            if (item.duration_label) {
+                                musicSelectedDuration.textContent = item.duration_label;
+                                musicSelectedDuration.hidden = false;
+                            } else {
+                                musicSelectedDuration.hidden = true;
+                            }
+                        }
                         if (musicSelectedThumb) {
                             if (item.thumbnail) {
                                 musicSelectedThumb.src = item.thumbnail;

@@ -122,25 +122,24 @@
                     <div class="flex items-center justify-between gap-3">
                         <div>
                             <p class="text-xs font-semibold text-sk-text">Pengaturan Mediashare (Video / Audio / Voice Note)</p>
-                            <p class="mt-0.5 text-[11px] text-sk-muted">Atur tarif per 1 detik (perak), minimal nominal, dan durasi maksimal video.</p>
+                            <p class="mt-0.5 text-[11px] text-sk-muted">Atur tarif per 1 detik (perak) dan minimal nominal. Durasi media dihitung otomatis dari nominal donasi.</p>
                         </div>
                         <label class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs text-sk-secondary">
                             <input id="setMediashareEnabled" type="checkbox" class="h-4 w-4 accent-[#E32636]" checked>
                             <span>Aktif</span>
                         </label>
                     </div>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Rp / 1 Detik" min="1" max="100000" value="56" hint="Boleh mulai Rp1/dtk" required />
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Rp / 1 Detik" min="1" max="100000" value="100" hint="Contoh: Rp100/detik (Rp10.000 = 100 detik)" required />
                         <x-input id="setMediashareMinAmount" name="mediashare_min_amount" type="number" inputmode="numeric" label="Minimal (Rp)" min="1000" max="10000000" value="10000" hint="Default Rp10.000" required />
-                        <x-input id="setMediashareMaxDuration" name="mediashare_max_duration_seconds" type="number" inputmode="numeric" label="Maks Durasi (detik)" min="10" max="1800" value="180" hint="180 dtk = 3 menit" required />
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                         <span class="mr-1 text-[10px] font-semibold tracking-wider text-sk-muted uppercase">Preset cepat:</span>
-                        <button type="button" data-ms-preset="56:10000:180" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 3 mnt (56/dtk)</button>
-                        <button type="button" data-ms-preset="83:10000:180" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 2 mnt (83/dtk)</button>
-                        <button type="button" data-ms-preset="100:10000:300" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K = 100 dtk (100/dtk)</button>
+                        <button type="button" data-ms-preset="56:10000" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 3 mnt (56/dtk)</button>
+                        <button type="button" data-ms-preset="83:10000" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K ≈ 2 mnt (83/dtk)</button>
+                        <button type="button" data-ms-preset="100:5000" class="rounded-lg border border-sk-border bg-sk-card px-2 py-1 text-[10px] font-medium text-sk-secondary transition hover:border-sk-red-bright hover:text-sk-text">10K = 100 dtk (100/dtk)</button>
                     </div>
-                    <p id="mediashareCalcPreview" class="rounded-lg border border-sk-red-bright/25 bg-sk-red/10 px-3 py-1.5 text-[11px] text-[#FFB3B8]">Simulasi: Rp10.000 = 2 menit 58 detik (maks 3 menit 0 detik)</p>
+                    <p id="mediashareCalcPreview" class="rounded-lg border border-sk-red-bright/25 bg-sk-red/10 px-3 py-1.5 text-[11px] text-[#FFB3B8]">Simulasi: Rp10.000 = 1 menit 40 detik</p>
                 </div>
 
                 <!-- Pengaturan Musik YouTube -->

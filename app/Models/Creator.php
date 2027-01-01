@@ -177,13 +177,13 @@ class Creator extends Model
         if (! is_string($path) || $path === '') {
             $userPath = $this->user?->profile_photo_path;
             if (is_string($userPath) && $userPath !== '') {
-                return '/storage/'.ltrim($userPath, '/');
+                return User::resolveAvatarUrl($userPath);
             }
 
             return null;
         }
 
-        return '/storage/'.ltrim($path, '/');
+        return User::resolveAvatarUrl($path);
     }
 
     public function user(): BelongsTo

@@ -720,10 +720,11 @@ class CreatorController
             'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        $disk = Storage::disk('public');
+        $diskName = (string) config('filesystems.avatar_disk', 'public');
+        $disk = Storage::disk($diskName);
         $oldUserPath = $user->profile_photo_path;
         $oldCreatorPath = $creator?->avatar_path;
-        $newPath = $request->file('avatar')->store('avatars', 'public');
+        $newPath = $request->file('avatar')->store('avatars', $diskName);
         if (! is_string($newPath) || $newPath === '' || ! $disk->exists($newPath)) {
             return response()->json([
                 'message' => 'Gagal menyimpan file foto profil ke storage server.',

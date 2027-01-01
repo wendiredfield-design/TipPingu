@@ -330,3 +330,33 @@ test('mute and unmute control state syncs to TikTok and YouTube iframes and audi
     assert.equal(h.elements.get('mediaPlayer').muted, false);
     assert.ok(h.postMessages.some((p) => p.msg?.type === 'unMute' && p.msg['x-tiktok-player'] === true));
 });
+
+test('double notification for same donation_id is deduplicated across Echo and polling', async () => {
+    const h = createHarness();
+    h.api.add({
+        id: 'q-101', donation_id: 555, name: 'Sinta', amount: 10000, message: 'Sekali saja', tts: false,
+        media_type: 'video_link', play_duration: 10,
+        media: { provider: 'youtube', embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0' },
+    });
+    // Duplicate delivery via polling or reconnect (same donation_id)
+    h.api.add({
+        id: 'q-101-dup', donation_id: 555, name: 'Sinta', amount: 10000, message: 'Sekali saja', tts: false,
+        media_type: 'video_link', play_duration: 10,
+        media: { provider: 'youtube', embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0' },
+    });
+
+    assert.equal(h.api.getCurrent().id, 'q-101');
+    assert.equal(h.api.getQueue().length, 0, 'duplicate donation_id must not be queued');
+
+    await h.advanceTime(100);
+    h.getYtPlayer().opts.events.onStateChange({ data: 0 });
+    await h.advanceTime(700);
+
+    // Even after completion, re-delivery of same donation_id within dedupe window must be ignored
+    h.api.add({
+        id: 'q-101', donation_id: 555, name: 'Sinta', amount: 10000, message: 'Sekali saja', tts: false,
+        media_type: 'video_link', play_duration: 10,
+        media: { provider: 'youtube', embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0' },
+    });
+    assert.equal(h.api.getCurrent(), null);
+});

@@ -43,10 +43,11 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
     public function test_estimate_and_donation_compute_backend_duration_and_resist_tampering(): void
     {
         $cases = [
+            [1000, 10, false],
             [5000, 50, false],
             [10000, 100, false],
             [15000, 150, false],
-            [20000, 180, true], // capped at 3 minutes (180s)
+            [20000, 200, false], // no manual mediashare max cap
         ];
 
         foreach ($cases as [$amount, $expectedSeconds, $expectedCapped]) {
@@ -181,5 +182,53 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
 
         $finalPending = $this->getJson("/api/overlay/{$token}/pending?channel=mediashare")->assertOk();
         $this->assertCount(0, $finalPending->json('data'));
+    }
+
+    public function test_youtube_music_enforces_fixed_price_and_dashboard_hides_max_duration(): void
+    {
+        config(['services.turnstile.enabled' => false]);
+        $this->mock(PaymentGateway::class, function ($mock): void {
+            $mock->shouldReceive('charge')->andReturn([
+                'transaction_id' => 'tx-music-1',
+                'payment_type' => 'qris',
+                'qr_url' => 'https://example.test/qr.png',
+                'details' => ['method' => 'qris'],
+            ]);
+        });
+
+        // Wrong amount for YouTube Music must be rejected at backend
+        $this->postJson('/api/donations', [
+            'username' => $this->creator->username,
+            'donor_name' => 'Sari',
+            'amount' => 10000,
+            'payment_method' => 'qris',
+            'media_type' => 'music',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        ])->assertUnprocessable();
+
+        // Exact Rp20.000 succeeds
+        $this->postJson('/api/donations', [
+            'username' => $this->creator->username,
+            'donor_name' => 'Sari',
+            'amount' => 20000,
+            'payment_method' => 'qris',
+            'media_type' => 'music',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        ])->assertCreated();
+
+        $profilePartial = (string) file_get_contents(resource_path('views/dashboard/partials/profile-settings.blade.php'));
+        $this->assertStringNotContainsString('setMediashareMaxDuration', $profilePartial);
+    }
+
+    public function test_avatar_fallback_route_serves_uploaded_photo(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        Sanctum::actingAs($this->user, ['creator:read']);
+
+        $img = \Illuminate\Http\UploadedFile::fake()->image('avatar.png', 120, 120);
+        $res = $this->post('/api/profile/photo', ['avatar' => $img], ['Accept' => 'application/json'])->assertOk();
+        $avatarUrl = (string) $res->json('avatar_url');
+
+        $this->get($avatarUrl)->assertOk();
     }
 }

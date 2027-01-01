@@ -96,9 +96,55 @@ class YouTubeSearchService
                         'title' => trim($title),
                         'channel' => trim($channel),
                         'thumbnail' => $thumb,
+                        'duration_seconds' => null,
+                        'duration_label' => null,
                         'url' => "https://www.youtube.com/watch?v={$videoId}",
                         'embed_url' => "https://www.youtube-nocookie.com/embed/{$videoId}?rel=0",
                     ];
+                }
+
+                // Optionally enrich results with official video duration
+                if ($results !== []) {
+                    try {
+                        $ids = implode(',', array_column($results, 'video_id'));
+                        $details = Http::baseUrl('https://www.googleapis.com')
+                            ->acceptJson()
+                            ->connectTimeout(2)
+                            ->timeout(4)
+                            ->get('/youtube/v3/videos', [
+                                'part' => 'contentDetails',
+                                'id' => $ids,
+                                'key' => (string) config('services.youtube.api_key'),
+                            ]);
+                        if ($details->successful() && is_array($details->json('items'))) {
+                            $durMap = [];
+                            foreach ($details->json('items') as $vItem) {
+                                $vid = (string) ($vItem['id'] ?? '');
+                                $iso = (string) ($vItem['contentDetails']['duration'] ?? '');
+                                if ($vid !== '' && preg_match('/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/', $iso, $dm) === 1) {
+                                    $secs = ((int) ($dm[1] ?? 0) * 3600) + ((int) ($dm[2] ?? 0) * 60) + (int) ($dm[3] ?? 0);
+                                    if ($secs > 0) {
+                                        $durMap[$vid] = $secs;
+                                    }
+                                }
+                            }
+                            foreach ($results as &$row) {
+                                $sec = $durMap[$row['video_id']] ?? null;
+                                if ($sec !== null) {
+                                    $row['duration_seconds'] = $sec;
+                                    $h = intdiv($sec, 3600);
+                                    $m = intdiv($sec % 3600, 60);
+                                    $s = $sec % 60;
+                                    $row['duration_label'] = $h > 0
+                                        ? sprintf('%d:%02d:%02d', $h, $m, $s)
+                                        : sprintf('%d:%02d', $m, $s);
+                                }
+                            }
+                            unset($row);
+                        }
+                    } catch (\Throwable) {
+                        // Keep search results even if duration enrichment fails
+                    }
                 }
 
                 return $results;
