@@ -31,9 +31,9 @@
             max-width: min(640px, calc(100vw - 32px));
             padding: 18px 22px;
             border-radius: 16px;
-            background: linear-gradient(160deg, rgba(21, 21, 21, 0.94) 0%, rgba(8, 8, 8, 0.95) 100%);
+            background: transparent;
             border: 1px solid var(--accent-color, #E32636);
-            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            box-shadow: none;
             color: #F5F5F5;
             text-align: center;
             opacity: 0;
@@ -50,16 +50,16 @@
         #box[data-font="serif"] { font-family: Georgia, "Times New Roman", serif; }
         #box[data-font="mono"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         #box[data-theme="minimal"] {
-            background: rgba(8, 8, 8, 0.76);
+            background: transparent;
             box-shadow: none;
         }
         #box[data-channel="music"] {
             width: fit-content;
             max-width: min(460px, calc(100vw - 32px));
             padding: 14px 18px;
-            border-color: rgba(16, 185, 129, 0.65);
-            background: linear-gradient(155deg, rgba(6, 26, 22, 0.94) 0%, rgba(8, 12, 14, 0.95) 100%);
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            border-color: rgba(16, 185, 129, 0.75);
+            background: transparent;
+            box-shadow: none;
         }
         #box[data-channel="music"] #accentBar {
             background: linear-gradient(90deg, #10B981, #FDE047, #10B981);
@@ -123,12 +123,13 @@
             font-weight: 700;
             letter-spacing: 0.12em;
             text-transform: uppercase;
-            color: #A0A0A0;
+            color: #E5E5E5;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
         }
         #brandRow img { width: 24px; height: 24px; object-fit: contain; }
-        #headline { font-size: var(--text-size, 28px); font-weight: 800; color: #F5F5F5; }
-        #headline .amt { color: var(--accent-color, #E32636); }
-        #message { margin-top: 8px; font-size: max(16px, calc(var(--text-size, 28px) * 0.75)); color: #E5E5E5; }
+        #headline { font-size: var(--text-size, 28px); font-weight: 800; color: #F5F5F5; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9); }
+        #headline .amt { color: var(--accent-color, #E32636); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9); }
+        #message { margin-top: 8px; font-size: max(16px, calc(var(--text-size, 28px) * 0.75)); color: #E5E5E5; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9); }
         #mediaTag {
             display: inline-block;
             margin-top: 10px;
@@ -140,6 +141,10 @@
             color: #FF8A93;
             background: rgba(181, 18, 27, 0.25);
             border: 1px solid rgba(227, 38, 54, 0.5);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+        }
+        #musicCardTitle, #musicCardArtist, #musicCardDonor {
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
         }
         #testTag {
             display: inline-block;
@@ -455,11 +460,21 @@ let current = null;
 let audio = null;
 let lastPollingWarningAt = 0;
 let lastExecutedCommandId = null;
+let explicitDashboardMute = false;
+let initialSyncDone = false;
 
 function executeOverlayCommand(cmd) {
     if (!cmd || !cmd.command_id || cmd.command_id === lastExecutedCommandId) return;
     lastExecutedCommandId = cmd.command_id;
     const action = String(cmd.action || '').toLowerCase();
+
+    // Ignore stale cached mute commands on initial page load so new tracks start unmuted
+    if (!initialSyncDone && action === 'mute' && cmd.issued_at) {
+        const ageMs = Date.now() - new Date(cmd.issued_at).getTime();
+        if (Number.isFinite(ageMs) && ageMs > 15000) {
+            return;
+        }
+    }
 
     if (action === 'pause') {
         controlState.paused = true;
@@ -484,12 +499,14 @@ function executeOverlayCommand(cmd) {
         }
         if (!current) next();
     } else if (action === 'mute') {
+        explicitDashboardMute = true;
         controlState.muted = true;
         if (mediaPlayer) mediaPlayer.muted = true;
         if (ttsPlayer) ttsPlayer.muted = true;
         if (directVideoPlayer) directVideoPlayer.muted = true;
         syncIframeAudioState();
     } else if (action === 'unmute') {
+        explicitDashboardMute = false;
         controlState.muted = false;
         if (mediaPlayer) mediaPlayer.muted = false;
         if (ttsPlayer) ttsPlayer.muted = false;
@@ -954,22 +971,27 @@ function next() {
             ensureYouTubeApi(() => {
                 if (current !== alert || alert._state !== 'playing') return;
                 try {
+                    const targetVol = isMusicMode ? 100 : Math.round(effVol * 100);
                     alert._ytPlayer = new window.YT.Player(videoFrame, {
                         events: {
                             onReady: (e) => {
                                 if (current !== alert) return;
                                 try {
-                                    if (effMuted) e.target.mute();
-                                    else e.target.unMute();
-                                    e.target.setVolume(Math.round(effVol * 100));
+                                    if (explicitDashboardMute) {
+                                        e.target.mute();
+                                    } else {
+                                        e.target.unMute();
+                                        e.target.setVolume(targetVol);
+                                    }
                                     e.target.playVideo();
                                 } catch (_) {}
                             },
                             onStateChange: (e) => {
-                                if (e.data === 1 && !effMuted) {
+                                const playingState = (window.YT && window.YT.PlayerState && window.YT.PlayerState.PLAYING) ? window.YT.PlayerState.PLAYING : 1;
+                                if (e.data === playingState && !explicitDashboardMute) {
                                     try {
                                         e.target.unMute?.();
-                                        e.target.setVolume?.(Math.round(effVol * 100));
+                                        e.target.setVolume?.(targetVol);
                                         if (e.target.isMuted?.()) showAudioUnlockButton();
                                     } catch (_) {}
                                 }
@@ -1247,6 +1269,7 @@ function sync() {
             if (r.tts_settings) ttsSettings = { ...ttsSettings, ...r.tts_settings };
             if (r.control_state) applyControlState(r.control_state);
             if (r.control) executeOverlayCommand(r.control);
+            initialSyncDone = true;
             if (!settings.enabled) {
                 queue.length = 0;
                 if (current) end(false);
