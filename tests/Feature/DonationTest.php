@@ -305,7 +305,7 @@ class DonationTest extends TestCase
         $this->postJson('/api/donations', [
             'username' => 'demo',
             'donor_name' => 'Budi',
-            'amount' => 99999999, // above max
+            'amount' => 1000000000001, // above 1 trillion max
         ])->assertUnprocessable();
     }
 

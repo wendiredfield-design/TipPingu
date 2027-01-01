@@ -131,7 +131,7 @@
                     </div>
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <x-input id="setMediashareRate" name="mediashare_rate_per_second" type="number" inputmode="numeric" label="Rp / 1 Detik" min="1" max="100000" value="100" hint="Contoh: Rp100/detik (Rp10.000 = 100 detik)" required />
-                        <x-input id="setMediashareMinAmount" name="mediashare_min_amount" type="number" inputmode="numeric" label="Minimal (Rp)" min="1000" max="10000000" value="10000" hint="Default Rp10.000" required />
+                        <x-input id="setMediashareMinAmount" name="mediashare_min_amount" type="number" inputmode="numeric" label="Minimal (Rp)" min="100" max="1000000000000" value="10000" hint="Bisa mulai Rp100" required />
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                         <span class="mr-1 text-[10px] font-semibold tracking-wider text-sk-muted uppercase">Preset cepat:</span>

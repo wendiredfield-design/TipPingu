@@ -45,12 +45,14 @@ class CreatorController
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:60'],
             'username' => ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9_]+$/', 'unique:creators,username'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@gmail\.com$/i', 'unique:users,email'],
             'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
             'bank_code' => ['nullable', 'string', "in:{$allowedBanks}"],
             'account_number' => ['nullable', 'required_with:bank_code', 'string', 'regex:/^\d{8,20}$/'],
             'account_holder' => ['nullable', 'required_with:bank_code', 'string', 'min:3', 'max:100'],
             'cf-turnstile-response' => [new TurnstileRule($request->ip(), 'register')],
+        ], [
+            'email.regex' => 'Pendaftaran hanya mendukung email @gmail.com.',
         ]);
 
         $hasPayoutAccount = ! empty($data['bank_code']) && ! empty($data['account_number']);
@@ -596,8 +598,8 @@ class CreatorController
     public function updateOverlaySettings(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);
-        $minGlobal = (int) config('donation.min_amount_global', 1000);
-        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+        $minGlobal = (int) config('donation.min_amount_global', 100);
+        $maxGlobal = (int) config('donation.max_amount_global', 1_000_000_000_000);
 
         $settings = $request->validate([
             'enabled' => ['required', 'boolean'],
@@ -768,8 +770,8 @@ class CreatorController
     public function updateSettings(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);
-        $minGlobal = (int) config('donation.min_amount_global', 1000);
-        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+        $minGlobal = (int) config('donation.min_amount_global', 100);
+        $maxGlobal = (int) config('donation.max_amount_global', 1_000_000_000_000);
         $allowedBanks = implode(',', array_keys(config('donation.banks', [])));
 
         $data = $request->validate([

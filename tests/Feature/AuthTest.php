@@ -38,7 +38,7 @@ class AuthTest extends TestCase
         $res = $this->postJson('/api/register', [
             'name' => 'Kreator Baru',
             'username' => 'kreator_baru',
-            'email' => 'baru@example.test',
+            'email' => 'baru@gmail.com',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken('register'),
@@ -47,7 +47,7 @@ class AuthTest extends TestCase
         $res->assertCreated()
             ->assertJsonStructure(['token', 'expires_in_hours', 'creator' => ['id', 'username', 'donate_url', 'overlay_url']]);
 
-        $user = User::where('email', 'baru@example.test')->firstOrFail();
+        $user = User::where('email', 'baru@gmail.com')->firstOrFail();
         $this->assertFalse($user->is_admin);
         $this->assertNotNull($user->creator);
 
@@ -173,7 +173,7 @@ class AuthTest extends TestCase
         $this->postJson('/api/register', [
             'name' => 'Kreator Satu',
             'username' => 'Demo_User',
-            'email' => 'satu@example.test',
+            'email' => 'satu@gmail.com',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken('register'),
@@ -183,11 +183,22 @@ class AuthTest extends TestCase
         $this->postJson('/api/register', [
             'name' => 'Kreator Dua',
             'username' => 'DEMO_USER',
-            'email' => 'dua@example.test',
+            'email' => 'dua@gmail.com',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken('register'),
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['username']);
+
+        // Non-@gmail.com email must be rejected
+        $this->postJson('/api/register', [
+            'name' => 'Non Gmail',
+            'username' => 'nongmail_user',
+            'email' => 'user@yahoo.com',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+            'cf-turnstile-response' => $this->turnstileToken('register'),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
     }
 }

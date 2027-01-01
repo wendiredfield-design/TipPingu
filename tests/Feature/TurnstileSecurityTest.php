@@ -74,14 +74,14 @@ class TurnstileSecurityTest extends TestCase
         $this->postJson('/api/register', [
             'name' => 'Aman User',
             'username' => 'aman_user',
-            'email' => 'aman@example.test',
+            'email' => 'aman@gmail.com',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken('register'),
         ])->assertCreated();
 
         $this->postJson('/api/login', [
-            'email' => 'aman@example.test',
+            'email' => 'aman@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken('login'),
         ])->assertOk()
@@ -104,7 +104,7 @@ class TurnstileSecurityTest extends TestCase
         $this->postJson('/api/register', [
             'name' => 'Mismatch User',
             'username' => 'mismatch_user',
-            'email' => 'mismatch@example.test',
+            'email' => 'mismatch@gmail.com',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
             'cf-turnstile-response' => $this->turnstileToken(),

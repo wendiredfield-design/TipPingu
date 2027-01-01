@@ -24,8 +24,8 @@ class StoreDonationRequest extends FormRequest
     public function rules(): array
     {
         $creator = Creator::where('username', $this->string('username')->value())->first();
-        $minGlobal = (int) config('donation.min_amount_global', 1000);
-        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
+        $minGlobal = (int) config('donation.min_amount_global', 100);
+        $maxGlobal = (int) config('donation.max_amount_global', 1_000_000_000_000);
         $minAmount = max($minGlobal, (int) ($creator?->min_amount ?? $minGlobal));
         $maxMediaKb = app(MediaUploadService::class)->maxKilobytes();
 
@@ -92,7 +92,7 @@ class StoreDonationRequest extends FormRequest
 
                     return;
                 }
-                $minMedia = (int) ($creator->mediashare_min_amount ?? 10000);
+                $minMedia = max(100, (int) ($creator->mediashare_min_amount ?? 100));
                 if ((int) $this->input('amount') < $minMedia) {
                     $validator->errors()->add('amount', 'Minimal donasi untuk mediashare adalah Rp'.number_format($minMedia, 0, ',', '.').'.');
                 }

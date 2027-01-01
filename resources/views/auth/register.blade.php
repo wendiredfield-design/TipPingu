@@ -26,7 +26,7 @@
                     <form id="pageRegisterForm" class="space-y-3.5">
                         <x-input id="reg_name" name="name" type="text" label="Nama Tampilan" minlength="2" maxlength="60" placeholder="Nama kreator kamu" required />
                         <x-input id="reg_username" name="username" type="text" label="Username (URL Donasi)" minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" placeholder="huruf, angka, underscore" hint="Dipakai sebagai tautan publik /u/username" required />
-                        <x-input id="reg_email" name="email" type="email" label="Email" placeholder="nama@domain.com" autocomplete="email" required />
+                        <x-input id="reg_email" name="email" type="email" label="Email (@gmail.com)" placeholder="nama@gmail.com" autocomplete="email" hint="Hanya mendukung akun @gmail.com" required />
                         <x-input id="reg_password" name="password" type="password" label="Password" minlength="8" placeholder="Minimal 8 karakter" autocomplete="new-password" hint="Minimal 8 karakter, kombinasi huruf dan angka" required />
                         <x-input id="reg_password_confirmation" name="password_confirmation" type="password" label="Konfirmasi Password" minlength="8" placeholder="Ulangi password" autocomplete="new-password" required />
 
@@ -91,6 +91,11 @@
                 try {
                     const fd = new FormData(form);
                     const payload = Object.fromEntries(fd.entries());
+                    const emailVal = String(payload.email || '').trim().toLowerCase();
+                    if (!/^[a-z0-9._%+-]+@gmail\.com$/i.test(emailVal)) {
+                        throw new Error('Pendaftaran hanya mendukung email @gmail.com.');
+                    }
+                    payload.email = emailVal;
 
                     const res = await fetch(@json(url('/api/register')), {
                         method: 'POST',

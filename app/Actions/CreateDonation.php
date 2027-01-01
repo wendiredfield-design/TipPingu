@@ -367,10 +367,10 @@ class CreateDonation
 
         $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
         $technicalCeiling = max(60, (int) config('donation.mediashare_technical_max_seconds', 3600));
-        $minAmt = max(1000, (int) ($creator->mediashare_min_amount ?? 10000));
+        $minAmt = max(100, (int) ($creator->mediashare_min_amount ?? 100));
         $rawSeconds = (int) floor(max(0, $requestedAmount) / $rate);
         $capped = min($technicalCeiling, $rawSeconds);
-        $approved = max(5, $capped);
+        $approved = max(1, $capped);
 
         return [
             'duration_seconds' => $approved,
@@ -379,7 +379,7 @@ class CreateDonation
             'max_duration_seconds' => $technicalCeiling,
             'min_amount' => $minAmt,
             'is_capped' => $rawSeconds > $technicalCeiling,
-            'meets_minimum' => $requestedAmount >= $minAmt && $rawSeconds >= 5,
+            'meets_minimum' => $requestedAmount >= $minAmt && $rawSeconds >= 1,
         ];
     }
 

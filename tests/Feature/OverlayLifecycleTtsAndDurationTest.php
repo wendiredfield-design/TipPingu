@@ -220,6 +220,23 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
         $this->assertStringNotContainsString('setMediashareMaxDuration', $profilePartial);
     }
 
+    public function test_mediashare_supports_from_100_perak_up_to_trillion(): void
+    {
+        $this->creator->update([
+            'min_amount' => 100,
+            'mediashare_min_amount' => 100,
+            'mediashare_rate_per_second' => 100,
+        ]);
+
+        $res100 = $this->getJson("/api/creators/{$this->creator->username}/estimate?amount=100&payment_method=qris&media_type=video_link")
+            ->assertOk();
+        $this->assertSame(1, $res100->json('media_duration.duration_seconds'));
+
+        $resTrillion = $this->getJson("/api/creators/{$this->creator->username}/estimate?amount=1000000000000&payment_method=qris&media_type=video_link")
+            ->assertOk();
+        $this->assertSame(10_000_000_000, $resTrillion->json('media_duration.raw_seconds'));
+    }
+
     public function test_avatar_fallback_route_serves_uploaded_photo(): void
     {
         \Illuminate\Support\Facades\Storage::fake('public');

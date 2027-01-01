@@ -60,7 +60,7 @@
                         @endforeach
                     </div>
                     <input id="amount" name="amount" type="number" inputmode="numeric"
-                           min="{{ (int) $creator->min_amount }}" max="{{ (int) config('donation.max_amount_global', 10000000) }}"
+                           min="100" max="{{ (int) config('donation.max_amount_global', 1000000000000) }}"
                            step="1" value="{{ (int) $creator->min_amount }}" required
                            class="sk-input font-semibold">
                 </div>
@@ -197,32 +197,32 @@
                     </div>
                 </div>
 
-                <!-- Musik YT Panel (pengalaman pencarian seperti YouTube Music) -->
-                <div id="panelMusicSearch" hidden class="space-y-3 rounded-xl border border-[#E32636]/40 bg-gradient-to-b from-[#161214] to-sk-bg p-4">
+                <!-- Musik YT Panel (Song Share bergaya SociaBuzz) -->
+                <div id="panelMusicSearch" hidden class="space-y-3 rounded-xl border border-[#E32636]/40 bg-gradient-to-b from-[#181215] to-sk-bg p-4 shadow-inner">
                     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                        <div class="flex items-center gap-2">
-                            <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E32636] text-[11px] font-bold text-white">▶</span>
+                        <div class="flex items-center gap-2.5">
+                            <span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#E32636] text-xs font-bold text-white shadow">♪</span>
                             <div>
-                                <p class="text-xs font-bold text-sk-text">YouTube Music</p>
-                                <p class="text-[10px] text-sk-muted">Cari &amp; pilih 1 lagu penuh untuk diputar di overlay</p>
+                                <p class="text-xs font-bold text-sk-text">Song Share · Musik YouTube</p>
+                                <p class="text-[10px] text-sk-muted">Pilih 1 lagu favoritmu untuk diputar penuh di stream</p>
                             </div>
                         </div>
                         <span class="rounded-full border border-[#E32636]/50 bg-[#E32636]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FFB3B8]">
-                            Rp{{ number_format((int) ($creator->music_price ?? 20000), 0, ',', '.') }} / lagu
+                            Rp{{ number_format((int) ($creator->music_price ?? 20000), 0, ',', '.') }} / Lagu
                         </span>
                     </div>
                     <div class="space-y-2">
-                        <label for="ytSearchInput" class="block text-xs font-medium text-sk-secondary">Cari Lagu, Penyanyi, atau Artis</label>
+                        <label for="ytSearchInput" class="block text-xs font-medium text-sk-secondary">Cari Lagu atau Penyanyi</label>
                         <div class="flex gap-2">
                             <input id="ytSearchInput" type="search" maxlength="100"
-                                   placeholder="Cari judul lagu, nama penyanyi, atau artis..."
+                                   placeholder="Ketik judul lagu, penyanyi, atau artis..."
                                    class="sk-input flex-1 text-xs">
-                            <button type="button" id="ytSearchBtn" class="sk-btn sk-btn-primary shrink-0 px-3.5 py-2 text-xs">
-                                Cari Lagu
+                            <button type="button" id="ytSearchBtn" class="sk-btn sk-btn-primary shrink-0 px-4 py-2 text-xs">
+                                Cari
                             </button>
                         </div>
-                        <p id="ytSearchStatus" class="text-[11px] text-sk-muted">Ketik judul lagu atau nama artis lalu klik Cari Lagu.</p>
-                        <div id="ytSearchResults" hidden class="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-sk-border bg-sk-card/90 p-2"></div>
+                        <p id="ytSearchStatus" class="text-[11px] text-sk-muted">Tekan Enter atau klik Cari untuk memilih lagu dari YouTube.</p>
+                        <div id="ytSearchResults" hidden class="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-sk-border bg-sk-card/95 p-2"></div>
                     </div>
                     <input id="musicVideoUrlInput" type="hidden" value="">
                     <div id="musicSelectedCard" hidden class="overflow-hidden rounded-xl border border-emerald-500/45 bg-sk-card p-3 shadow-lg">
@@ -230,13 +230,13 @@
                             <img id="musicSelectedThumb" src="" alt="" hidden class="h-14 w-24 shrink-0 rounded-lg object-cover ring-1 ring-white/15">
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-1.5">
-                                    <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Lagu Dipilih</span>
+                                    <span class="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">Siap Diputar Full</span>
                                     <span id="musicSelectedDuration" hidden class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sk-text"></span>
                                 </div>
-                                <p id="musicSelectedTitle" class="truncate text-xs font-semibold text-sk-text"></p>
+                                <p id="musicSelectedTitle" class="mt-0.5 truncate text-xs font-semibold text-sk-text"></p>
                                 <p id="musicSelectedChannel" class="truncate text-[11px] text-sk-muted"></p>
                             </div>
-                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti Lagu</button>
+                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti</button>
                         </div>
                     </div>
                 </div>
@@ -556,12 +556,15 @@
         const mediaPricingHint = document.getElementById('mediaPricingHint');
 
         function fmtMediaDur(seconds) {
-            const s = Math.max(0, Math.floor(Number(seconds || 0)));
-            const m = Math.floor(s / 60);
-            const rem = s % 60;
-            if (m > 0 && rem > 0) return `${m} menit ${rem} detik`;
-            if (m > 0) return `${m} menit`;
-            return `${rem} detik`;
+            const total = Math.max(0, Math.floor(Number(seconds || 0)));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            const parts = [];
+            if (h > 0) parts.push(`${h.toLocaleString('id-ID')} jam`);
+            if (m > 0) parts.push(`${m} menit`);
+            if (s > 0 || parts.length === 0) parts.push(`${s} detik`);
+            return parts.join(' ');
         }
 
         function getVideoStartSeconds() {
@@ -591,7 +594,7 @@
                 }
             } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(activeMediaType)) {
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
-                const effectiveMin = Math.max(mediashareMinAmount, mediashareRatePerSecond);
+                const effectiveMin = Math.max(100, mediashareMinAmount, mediashareRatePerSecond);
                 const belowMin = currentAmount < effectiveMin || rawSec < 1;
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
@@ -1821,6 +1824,12 @@
         });
 
         ytSearchBtn?.addEventListener('click', runYouTubeSearch);
+        ytSearchInput?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                runYouTubeSearch();
+            }
+        });
         ytSearchInput?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
