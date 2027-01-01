@@ -209,6 +209,22 @@
                 </div>
             </div>
 
+            <!-- Kontrol Live Overlay (Kompak) -->
+            <div class="sk-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-sk-text">Kontrol Live Overlay</span>
+                    <span id="liveCtrlStatusLabel" class="rounded-full border border-sk-border bg-sk-bg px-2.5 py-0.5 text-[11px] text-sk-secondary">Siap</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <x-button id="liveCtrlPauseBtn" type="button" variant="secondary" size="sm" data-overlay-ctrl="pause">Pause</x-button>
+                    <x-button id="liveCtrlResumeBtn" type="button" variant="primary" size="sm" data-overlay-ctrl="resume">Resume</x-button>
+                    <x-button id="liveCtrlSkipBtn" type="button" variant="secondary" size="sm" data-overlay-ctrl="skip">Skip</x-button>
+                    <x-button id="liveCtrlMuteBtn" type="button" variant="secondary" size="sm" data-overlay-ctrl="mute">Mute</x-button>
+                    <x-button id="liveCtrlUnmuteBtn" type="button" variant="secondary" size="sm" data-overlay-ctrl="unmute">Unmute</x-button>
+                    <x-button id="liveCtrlStopBtn" type="button" variant="danger" size="sm" data-overlay-ctrl="stop">Stop</x-button>
+                </div>
+            </div>
+
             <div class="sk-card overflow-hidden">
                 <div id="donationsLoading" hidden class="p-5">
                     <x-loading-state label="Memuat riwayat donasi..." />

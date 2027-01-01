@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\CreatorController;
 use App\Http\Controllers\DonationController;
 use App\Http\Controllers\ForumController;
 use App\Http\Controllers\MediaController;
@@ -88,3 +89,6 @@ Route::get('support', fn () => view('dashboard', ['initialTab' => 'support']))->
 Route::get('profile', fn () => view('dashboard', ['initialTab' => 'profile']))->name('profile');
 Route::get('settings', fn () => view('dashboard', ['initialTab' => 'settings']))->name('settings');
 Route::get('history', fn () => view('dashboard', ['initialTab' => 'donations']))->name('history');
+Route::post('dashboard/overlay/control', [CreatorController::class, 'dashboardOverlayControl'])
+    ->middleware(['auth:sanctum,web', 'throttle:60,1,dashboard_overlay_control'])
+    ->name('dashboard.overlay.control');

@@ -360,6 +360,73 @@ class CreatorController
         ])->header('Cache-Control', 'no-store, private');
     }
 
+    public function dashboardOverlayControl(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $data = $request->validate([
+            'action' => ['required', 'string', 'in:pause,resume,skip,mute,unmute,stop'],
+        ]);
+        $action = (string) $data['action'];
+
+        $command = [
+            'command_id' => (string) Str::uuid(),
+            'action' => $action,
+            'issued_at' => now()->toIso8601String(),
+        ];
+        Cache::put("overlay_cmd_{$creator->id}", $command, now()->addMinutes(5));
+
+        $state = $creator->alertControlState();
+        if ($action === 'pause') {
+            $state['paused'] = true;
+            $creator->alert_control_state = $state;
+            $creator->save();
+        } elseif ($action === 'resume') {
+            $state['paused'] = false;
+            $state['stopped'] = false;
+            $creator->alert_control_state = $state;
+            $creator->save();
+        } elseif ($action === 'mute') {
+            $state['muted'] = true;
+            $creator->alert_control_state = $state;
+            $creator->save();
+        } elseif ($action === 'unmute') {
+            $state['muted'] = false;
+            $creator->alert_control_state = $state;
+            $creator->save();
+        } elseif ($action === 'stop') {
+            $state['stopped'] = true;
+            $creator->alert_control_state = $state;
+            $creator->save();
+        } elseif ($action === 'skip') {
+            $active = $creator->overlayQueues()
+                ->where('state', 'playing')
+                ->oldest('id')
+                ->first();
+            if ($active !== null) {
+                $active->update(['state' => 'skipped']);
+                OverlayAlertSkipped::dispatch((string) $creator->overlay_token, $active->public_id);
+            }
+        }
+
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, $action, [
+            'control_state' => $creator->alertControlState(),
+            'control' => $command,
+        ]);
+
+        return response()->json([
+            'message' => match ($action) {
+                'pause' => 'Overlay dijeda.',
+                'resume' => 'Overlay dilanjutkan.',
+                'skip' => 'Alert aktif dilewati.',
+                'mute' => 'Audio overlay dibisukan.',
+                'unmute' => 'Audio overlay diaktifkan.',
+                'stop' => 'Overlay dihentikan dan antrean dibersihkan.',
+            },
+            'control' => $command,
+            'control_state' => $creator->alertControlState(),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
     public function updateControlState(Request $request, string $action): JsonResponse
     {
         $creator = $this->requireCreator($request);

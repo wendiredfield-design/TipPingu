@@ -58,6 +58,14 @@ class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfter
                 'provider' => $d->video_provider,
                 'start_seconds' => $mediaType === 'video_link' ? max(0, (int) ($d->video_start_seconds ?? 0)) : 0,
             ];
+            if ($mediaType === 'music' && $d->video_provider === 'youtube') {
+                if (preg_match('#(?:v=|/embed/|youtu\.be/)([A-Za-z0-9_-]{11})#', $d->video_url, $ym) === 1) {
+                    $media['video_id'] = $ym[1];
+                    $media['thumbnail'] = "https://i.ytimg.com/vi/{$ym[1]}/hqdefault.jpg";
+                }
+                $media['title'] = trim((string) $d->message) !== '' ? trim((string) $d->message) : 'Musik YouTube';
+                $media['channel'] = 'YouTube Music';
+            }
         }
 
         $amount = $requestedAmount > 0 ? $requestedAmount : (int) $d->gross_amount;

@@ -1652,6 +1652,41 @@ document.getElementById('ccMuteToggleBtn')?.addEventListener('click', async () =
         notify(res.message, 'success');
     } catch (err) { notify(err.message, 'error'); }
 });
+document.querySelectorAll('[data-overlay-ctrl]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+        const action = btn.dataset.overlayCtrl;
+        const statusLbl = document.getElementById('liveCtrlStatusLabel');
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const origText = btn.textContent;
+        btn.disabled = true;
+        try {
+            const headers = {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+            };
+            if (token) headers.Authorization = `Bearer ${token}`;
+            const response = await fetch('/dashboard/overlay/control', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ action }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.message || `Gagal mengirim perintah ${action}.`);
+            }
+            if (data.control_state) renderControlStateBadges(data.control_state);
+            if (statusLbl) statusLbl.textContent = data.message || `Perintah ${action} terkirim.`;
+            notify(data.message || `Perintah ${action} dikirim ke overlay.`, 'success');
+        } catch (err) {
+            if (statusLbl) statusLbl.textContent = 'Gagal';
+            notify(err.message || 'Gagal mengontrol overlay.', 'error');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = origText;
+        }
+    });
+});
 document.getElementById('ccReplayLastBtn')?.addEventListener('click', async () => {
     try {
         await api('creator/overlay/replay-last', { method: 'POST' });

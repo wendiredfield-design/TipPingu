@@ -253,6 +253,7 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
                             'title' => 'Vlog Jalan Jalan Seharian',
                             'channelTitle' => 'Vlog Channel',
                         ],
+                        'contentDetails' => ['duration' => 'PT5M10S'],
                     ],
                 ],
             ], 200),
@@ -268,6 +269,70 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
         ])->assertUnprocessable();
 
         $this->assertStringContainsString('bukan kategori musik', (string) $res->json('message'));
+    }
+
+    public function test_strict_is_music_video_blocks_blacklisted_category_10_and_accepts_official_topic(): void
+    {
+        config(['services.youtube.api_key' => 'test-yt-key']);
+        Http::fake([
+            'www.googleapis.com/youtube/v3/videos*' => Http::sequence()
+                ->push([
+                    'items' => [
+                        [
+                            'id' => 'blk12345678',
+                            'snippet' => [
+                                'categoryId' => '10',
+                                'title' => 'Reaction Lagu Viral Podcast',
+                                'channelTitle' => 'Reactor Channel',
+                            ],
+                            'contentDetails' => ['duration' => 'PT4M00S'],
+                        ],
+                    ],
+                ], 200)
+                ->push([
+                    'items' => [
+                        [
+                            'id' => 'ok_12345678',
+                            'snippet' => [
+                                'categoryId' => '10',
+                                'title' => 'Dan',
+                                'channelTitle' => 'Sheila On 7 - Topic',
+                            ],
+                            'contentDetails' => ['duration' => 'PT4M45S'],
+                            'topicDetails' => [
+                                'topicCategories' => ['https://en.wikipedia.org/wiki/Pop_music'],
+                            ],
+                        ],
+                    ],
+                ], 200),
+        ]);
+
+        $yt = app(\App\Services\Media\YouTubeSearchService::class);
+        $this->assertFalse($yt->isMusicVideo('https://www.youtube.com/watch?v=blk12345678'));
+        $this->assertTrue($yt->isMusicVideo('https://www.youtube.com/watch?v=ok_12345678'));
+    }
+
+    public function test_dashboard_overlay_control_endpoint_requires_auth_validates_and_exposes_in_polling(): void
+    {
+        // Unauthenticated -> 401
+        $this->postJson('/dashboard/overlay/control', ['action' => 'pause'])->assertUnauthorized();
+
+        Sanctum::actingAs($this->user, ['creator:overlay', 'creator:read']);
+
+        // Invalid action -> 422
+        $this->postJson('/dashboard/overlay/control', ['action' => 'destroy_all'])->assertUnprocessable();
+
+        // Valid command -> stored in cache & returned in overlay pending polling
+        $ctrl = $this->postJson('/dashboard/overlay/control', ['action' => 'mute'])->assertOk();
+        $cmdId = $ctrl->json('control.command_id');
+        $this->assertNotEmpty($cmdId);
+        $this->assertSame('mute', $ctrl->json('control.action'));
+
+        $token = (string) $this->creator->overlay_token;
+        $this->getJson("/api/overlay/{$token}/pending?channel=music")
+            ->assertOk()
+            ->assertJsonPath('control.command_id', $cmdId)
+            ->assertJsonPath('control.action', 'mute');
     }
 
     public function test_avatar_fallback_route_serves_uploaded_photo(): void

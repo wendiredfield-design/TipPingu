@@ -114,6 +114,7 @@ class OverlayController
             'test_alert' => $testAlert,
             'settings' => $settings,
             'control_state' => $controlState,
+            'control' => Cache::get("overlay_cmd_{$creator->id}"),
             'tts_settings' => $ttsSettings,
         ])
             ->header('Cache-Control', 'no-store, private');

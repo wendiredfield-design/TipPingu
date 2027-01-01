@@ -172,6 +172,14 @@
         </div>
         <div id="headline"></div>
         <div id="message"></div>
+        <div id="musicCardWrap" hidden style="margin-top:8px;display:flex;align-items:center;gap:14px;text-align:left;">
+            <img id="musicCardThumb" src="" alt="Cover lagu" style="width:72px;height:72px;border-radius:10px;object-fit:cover;flex-shrink:0;border:1px solid rgba(16,185,129,0.4);background:#000;">
+            <div style="min-width:0;flex:1;">
+                <p id="musicCardTitle" style="margin:0;font-size:15px;font-weight:800;color:#F5F5F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Memutar Lagu...</p>
+                <p id="musicCardArtist" style="margin:2px 0 0;font-size:12px;color:#6EE7B7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">YouTube Music</p>
+                <p id="musicCardDonor" style="margin:4px 0 0;font-size:11px;font-weight:600;color:#D4D4D4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></p>
+            </div>
+        </div>
         <div id="mediaTag" hidden></div>
         <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
             <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
@@ -205,6 +213,11 @@ const box = document.getElementById('box');
 const headline = document.getElementById('headline');
 const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
+const musicCardWrap = document.getElementById('musicCardWrap');
+const musicCardThumb = document.getElementById('musicCardThumb');
+const musicCardTitle = document.getElementById('musicCardTitle');
+const musicCardArtist = document.getElementById('musicCardArtist');
+const musicCardDonor = document.getElementById('musicCardDonor');
 const videoWrap = document.getElementById('videoWrap');
 const directVideoWrap = document.getElementById('directVideoWrap');
 const directVideoPlayer = document.getElementById('directVideoPlayer');
@@ -438,6 +451,55 @@ const doneDonations = new Map();
 let current = null;
 let audio = null;
 let lastPollingWarningAt = 0;
+let lastExecutedCommandId = null;
+
+function executeOverlayCommand(cmd) {
+    if (!cmd || !cmd.command_id || cmd.command_id === lastExecutedCommandId) return;
+    lastExecutedCommandId = cmd.command_id;
+    const action = String(cmd.action || '').toLowerCase();
+
+    if (action === 'pause') {
+        controlState.paused = true;
+        try { current?._ytPlayer?.pauseVideo?.(); } catch (_) {}
+        try { directVideoPlayer?.pause?.(); } catch (_) {}
+        try { mediaPlayer?.pause?.(); } catch (_) {}
+        try { ttsPlayer?.pause?.(); } catch (_) {}
+        try { window.speechSynthesis?.pause?.(); } catch (_) {}
+        if (videoFrame?.contentWindow && (videoFrame.getAttribute('src') || '').includes('youtube')) {
+            try { videoFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*'); } catch (_) {}
+        }
+    } else if (action === 'resume') {
+        controlState.paused = false;
+        controlState.stopped = false;
+        try { current?._ytPlayer?.playVideo?.(); } catch (_) {}
+        try { directVideoPlayer?.getAttribute('src') && directVideoPlayer.play?.().catch(() => {}); } catch (_) {}
+        try { mediaPlayer?.getAttribute('src') && mediaPlayer.play?.().catch(() => {}); } catch (_) {}
+        try { ttsPlayer?.getAttribute('src') && ttsPlayer.play?.().catch(() => {}); } catch (_) {}
+        try { window.speechSynthesis?.resume?.(); } catch (_) {}
+        if (videoFrame?.contentWindow && (videoFrame.getAttribute('src') || '').includes('youtube')) {
+            try { videoFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*'); } catch (_) {}
+        }
+        if (!current) next();
+    } else if (action === 'mute') {
+        controlState.muted = true;
+        if (mediaPlayer) mediaPlayer.muted = true;
+        if (ttsPlayer) ttsPlayer.muted = true;
+        if (directVideoPlayer) directVideoPlayer.muted = true;
+        syncIframeAudioState();
+    } else if (action === 'unmute') {
+        controlState.muted = false;
+        if (mediaPlayer) mediaPlayer.muted = false;
+        if (ttsPlayer) ttsPlayer.muted = false;
+        if (directVideoPlayer) directVideoPlayer.muted = false;
+        syncIframeAudioState();
+    } else if (action === 'skip') {
+        if (current) end(false);
+    } else if (action === 'stop') {
+        controlState.stopped = true;
+        queue.length = 0;
+        if (current) end(false);
+    }
+}
 
 stage.dataset.position = settings.position;
 box.dataset.theme = settings.theme;
@@ -637,23 +699,67 @@ function next() {
     ];
     const isSafeInstagramEmbed = /^https:\/\/www\.instagram\.com\/(?:reel|p|tv)\/[A-Za-z0-9_-]{5,30}\/embed\/$/.test(rawEmbed);
     let safeEmbedUrl = (isSafeInstagramEmbed || allowedEmbedPrefixes.some((p) => rawEmbed.startsWith(p))) ? rawEmbed : '';
+    const isMusicMode = mediaType === 'music';
     const isAudioEmbed = provider === 'spotify' || provider === 'apple_music';
-    // Unify ALL video/social embeds (YouTube, TikTok, Instagram, Facebook, Twitch, Vimeo, etc.)
-    // to use the exact same 16:9 container UI, width, radius, spacing, and border as YouTube.
     if (videoWrap) {
-        videoWrap.style.width = '100%';
-        videoWrap.style.maxHeight = '';
-        videoWrap.style.margin = '12px 0 0';
-        videoWrap.style.overflow = 'hidden';
-        videoWrap.style.borderRadius = '10px';
-        videoWrap.style.border = '1px solid rgba(255,255,255,0.12)';
-        videoWrap.style.background = '#000';
-        if (isAudioEmbed) {
+        if (isMusicMode) {
+            videoWrap.style.width = '1px';
+            videoWrap.style.height = '1px';
+            videoWrap.style.opacity = '0';
+            videoWrap.style.position = 'absolute';
+            videoWrap.style.pointerEvents = 'none';
+            videoWrap.style.overflow = 'hidden';
+            videoWrap.style.margin = '0';
+            videoWrap.style.border = '0';
             videoWrap.style.aspectRatio = '';
-            videoWrap.style.height = '160px';
         } else {
-            videoWrap.style.aspectRatio = '16 / 9';
-            videoWrap.style.height = '';
+            videoWrap.style.position = '';
+            videoWrap.style.opacity = '';
+            videoWrap.style.pointerEvents = '';
+            videoWrap.style.width = '100%';
+            videoWrap.style.maxHeight = '';
+            videoWrap.style.margin = '12px 0 0';
+            videoWrap.style.overflow = 'hidden';
+            videoWrap.style.borderRadius = '10px';
+            videoWrap.style.border = '1px solid rgba(255,255,255,0.12)';
+            videoWrap.style.background = '#000';
+            if (isAudioEmbed) {
+                videoWrap.style.aspectRatio = '';
+                videoWrap.style.height = '160px';
+            } else {
+                videoWrap.style.aspectRatio = '16 / 9';
+                videoWrap.style.height = '';
+            }
+        }
+    }
+    if (musicCardWrap) {
+        if (isMusicMode) {
+            musicCardWrap.hidden = false;
+            musicCardWrap.style.display = 'flex';
+            headline.hidden = true;
+            message.hidden = true;
+            if (musicCardThumb) {
+                const thumbUrl = alert.media?.thumbnail || '';
+                if (thumbUrl) {
+                    musicCardThumb.src = thumbUrl;
+                    musicCardThumb.hidden = false;
+                } else {
+                    musicCardThumb.removeAttribute('src');
+                    musicCardThumb.hidden = true;
+                }
+            }
+            if (musicCardTitle) musicCardTitle.textContent = alert.media?.title || alert.message || 'Musik YouTube';
+            if (musicCardArtist) musicCardArtist.textContent = alert.media?.channel || 'YouTube Music';
+            if (musicCardDonor) {
+                const donorParts = [];
+                if (settings.show_name && alert.name) donorParts.push(alert.name);
+                if (settings.show_amount) donorParts.push(`Rp${Number(alert.amount || 0).toLocaleString('id-ID')}`);
+                musicCardDonor.textContent = donorParts.join(' • ');
+            }
+        } else {
+            musicCardWrap.hidden = true;
+            musicCardWrap.style.display = 'none';
+            headline.hidden = false;
         }
     }
     if (safeEmbedUrl && (safeEmbedUrl.startsWith('https://player.twitch.tv/') || safeEmbedUrl.startsWith('https://clips.twitch.tv/embed'))) {
@@ -1091,6 +1197,11 @@ function end(played) {
     if (imageWrap) imageWrap.hidden = true;
     if (imageMediaEl) imageMediaEl.removeAttribute('src');
     if (linkCardWrap) linkCardWrap.hidden = true;
+    if (musicCardWrap) {
+        musicCardWrap.hidden = true;
+        musicCardWrap.style.display = 'none';
+    }
+    if (headline) headline.hidden = false;
     if (musicProgressWrap && musicProgressBar) {
         musicProgressWrap.hidden = true;
         musicProgressBar.style.transitionDuration = '0ms';
@@ -1132,6 +1243,7 @@ function sync() {
             if (r.settings) applySettings(r.settings);
             if (r.tts_settings) ttsSettings = { ...ttsSettings, ...r.tts_settings };
             if (r.control_state) applyControlState(r.control_state);
+            if (r.control) executeOverlayCommand(r.control);
             if (!settings.enabled) {
                 queue.length = 0;
                 if (current) end(false);

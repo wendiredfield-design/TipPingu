@@ -131,10 +131,28 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
                         'id' => ['videoId' => 'dQw4w9WgXcQ'],
                         'snippet' => [
                             'title' => 'Lagu Contoh &amp; Keren',
-                            'channelTitle' => 'Channel Musik',
+                            'channelTitle' => 'Channel Musik - Topic',
+                        ],
+                    ],
+                ],
+            ], 200),
+            'www.googleapis.com/youtube/v3/videos*' => Http::response([
+                'items' => [
+                    [
+                        'id' => 'dQw4w9WgXcQ',
+                        'snippet' => [
+                            'categoryId' => '10',
+                            'title' => 'Lagu Contoh &amp; Keren',
+                            'channelTitle' => 'Channel Musik - Topic',
                             'thumbnails' => [
                                 'medium' => ['url' => 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg'],
                             ],
+                        ],
+                        'contentDetails' => [
+                            'duration' => 'PT3M33S',
+                        ],
+                        'topicDetails' => [
+                            'topicCategories' => ['https://en.wikipedia.org/wiki/Pop_music'],
                         ],
                     ],
                 ],
@@ -147,6 +165,8 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
             ->assertJsonCount(1, 'items')
             ->assertJsonPath('items.0.video_id', 'dQw4w9WgXcQ')
             ->assertJsonPath('items.0.title', 'Lagu Contoh & Keren')
+            ->assertJsonPath('items.0.duration_seconds', 213)
+            ->assertJsonPath('items.0.duration_label', '3:33')
             ->assertJsonPath('items.0.url', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     }
 
