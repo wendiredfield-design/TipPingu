@@ -9,10 +9,12 @@ use App\Events\DonationAlertDispatched;
 use App\Events\OverlayTestAlert;
 use App\Models\Creator;
 use App\Models\Donation;
+use App\Models\OverlayQueue;
 use App\Models\User;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\Factory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -435,5 +437,86 @@ class OverlayAndRealtimeTest extends TestCase
             ->assertSee('vMix')
             ->assertSee('belum diuji')
             ->assertSee('https://www.tiktok.com/live/studio/help/article/Get-started-with-your-first-LIVE/Whats-a-source');
+    }
+
+    public function test_global_playback_lock_prevents_concurrent_mediashare_and_music_playback(): void
+    {
+        $token = (string) $this->creator->overlay_token;
+
+        $msDonation = Donation::forceCreate([
+            'creator_id' => $this->creator->id,
+            'order_id' => 'LOCK-MS-1',
+            'payment_type' => 'qris',
+            'donor_name' => 'Media Fan',
+            'requested_amount' => 10000,
+            'gross_amount' => 10000,
+            'mdr_rate' => '0.007',
+            'status' => 'paid',
+            'media_type' => 'video_link',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'video_embed_url' => 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+            'video_provider' => 'youtube',
+            'play_duration_seconds' => 30,
+        ]);
+        $msQueue = OverlayQueue::create([
+            'creator_id' => $this->creator->id,
+            'donation_id' => $msDonation->id,
+            'state' => 'queued',
+        ]);
+
+        $musicDonation = Donation::forceCreate([
+            'creator_id' => $this->creator->id,
+            'order_id' => 'LOCK-MUSIC-1',
+            'payment_type' => 'qris',
+            'donor_name' => 'Music Fan',
+            'requested_amount' => 20000,
+            'gross_amount' => 20000,
+            'mdr_rate' => '0.007',
+            'status' => 'paid',
+            'media_type' => 'music',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'video_embed_url' => 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+            'video_provider' => 'youtube',
+            'play_duration_seconds' => 180,
+        ]);
+        $musicQueue = OverlayQueue::create([
+            'creator_id' => $this->creator->id,
+            'donation_id' => $musicDonation->id,
+            'state' => 'queued',
+        ]);
+
+        // Start mediashare playback -> acquires global lock
+        $this->postJson("/api/overlay/{$token}/ack/{$msQueue->public_id}", ['state' => 'playing'])
+            ->assertOk();
+
+        // Mediashare polling still sees its own active item
+        $this->getJson("/api/overlay/{$token}/pending?channel=mediashare")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $msQueue->public_id);
+
+        // Music polling MUST wait (returns empty) while mediashare holds the lock
+        $this->getJson("/api/overlay/{$token}/pending?channel=music")
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        // Releasing via dashboard skip clears the lock immediately
+        Sanctum::actingAs($this->user, ['creator:overlay', 'creator:read']);
+        $this->postJson('/dashboard/overlay/control', ['action' => 'skip'])
+            ->assertOk();
+
+        // Now music channel can immediately pick up its queued item
+        $this->getJson("/api/overlay/{$token}/pending?channel=music")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $musicQueue->public_id);
+
+        // Lock acquired for music, released via ack('played')
+        $this->postJson("/api/overlay/{$token}/ack/{$musicQueue->public_id}", ['state' => 'playing'])
+            ->assertOk();
+        $this->postJson("/api/overlay/{$token}/ack/{$musicQueue->public_id}", ['state' => 'played'])
+            ->assertOk();
+
+        $this->assertNull(Cache::get("overlay_active_lock_{$this->creator->id}"));
     }
 }

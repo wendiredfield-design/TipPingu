@@ -294,6 +294,7 @@ class CreatorController
 
         if ($item) {
             $item->update(['state' => 'skipped']);
+            Cache::forget("overlay_active_lock_{$creator->id}");
             OverlayControlSkip::dispatch((string) $creator->overlay_token, (string) $item->public_id);
             OverlayControlEvent::dispatch((string) $creator->overlay_token, 'skip', ['id' => (string) $item->public_id]);
         }
@@ -398,7 +399,9 @@ class CreatorController
             $state['stopped'] = true;
             $creator->alert_control_state = $state;
             $creator->save();
+            Cache::forget("overlay_active_lock_{$creator->id}");
         } elseif ($action === 'skip') {
+            Cache::forget("overlay_active_lock_{$creator->id}");
             $active = $creator->overlayQueues()
                 ->where('state', 'playing')
                 ->oldest('id')

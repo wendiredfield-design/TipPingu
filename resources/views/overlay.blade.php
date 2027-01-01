@@ -1253,9 +1253,9 @@ function end(played) {
     const finishedAt = Date.now();
     done.set(alert.id, finishedAt);
     if (alert.donation_id != null) doneDonations.set(alert.donation_id, finishedAt);
-    if (played && !alert.is_test && !alert._ackedPlayed) {
+    if (!alert.is_test && !alert._ackedPlayed) {
         alert._ackedPlayed = true;
-        ack(alert.id, 'played');
+        ack(alert.id, played ? 'played' : 'skipped');
     }
     alert._state = 'completed';
     current = null;

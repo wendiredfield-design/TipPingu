@@ -10,6 +10,7 @@ use App\Services\Tts\TextToSpeechService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 class OverlayController
@@ -57,6 +58,19 @@ class OverlayController
         $channel = $request->query('channel');
         $items = collect();
 
+        $activeLockKey = "overlay_active_lock_{$creator->id}";
+        $activeLock = Cache::get($activeLockKey);
+        $lockedDonationId = null;
+
+        if (is_array($activeLock) && isset($activeLock['donation_id'], $activeLock['expires_at'])) {
+            $expiresAt = Carbon::parse((string) $activeLock['expires_at']);
+            if ($expiresAt->isFuture()) {
+                $lockedDonationId = (int) $activeLock['donation_id'];
+            } else {
+                Cache::forget($activeLockKey);
+            }
+        }
+
         if ($settings['enabled']) {
             $queueQuery = $creator->overlayQueues()
                 ->whereIn('state', ['queued', 'playing'])
@@ -95,6 +109,9 @@ class OverlayController
                 ->limit(20);
 
             $items = $queueQuery->get()
+                ->when($lockedDonationId !== null, fn ($collection) => $collection->filter(
+                    fn ($q): bool => (int) $q->donation_id === $lockedDonationId
+                )->values())
                 ->map(fn ($q) => DonationAlertDispatched::payload($q->donation));
         }
 
@@ -122,20 +139,45 @@ class OverlayController
 
     public function ack(Request $request, string $token, string $id): JsonResponse
     {
-        $state = $request->validate(['state' => ['required', 'in:playing,played']])['state'];
+        $state = $request->validate(['state' => ['required', 'in:playing,played,skipped']])['state'];
         $creator = $this->creator($token);
 
-        $query = $creator->overlayQueues();
+        $query = $creator->overlayQueues()->with('donation');
         $item = ctype_digit($id)
             ? $query->where('donation_id', (int) $id)->first()
             : $query->where('public_id', $id)->first();
         abort_unless($item !== null, 404);
+
+        $lockKey = "overlay_active_lock_{$creator->id}";
 
         if (in_array($item->state->value, ['queued', 'playing'], true)) {
             $item->update([
                 'state' => $state,
                 'played_at' => $state === 'played' ? now() : null,
             ]);
+        }
+
+        if ($state === 'playing') {
+            $donation = $item->donation;
+            $mediaType = $donation?->media_type ?: 'text';
+            $channel = $mediaType === 'music'
+                ? 'music'
+                : (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true) ? 'mediashare' : 'alert');
+            $payload = $donation ? DonationAlertDispatched::payload($donation) : null;
+            $baseDuration = (int) ($payload['play_duration'] ?? ($creator->overlaySettings()['alert_duration'] ?? 12));
+            $ttlSeconds = max(5, min(3602, $baseDuration + 2));
+
+            Cache::put($lockKey, [
+                'donation_id' => (int) $item->donation_id,
+                'channel' => $channel,
+                'started_at' => now()->toIso8601String(),
+                'expires_at' => now()->addSeconds($ttlSeconds)->toIso8601String(),
+            ], now()->addSeconds($ttlSeconds));
+        } elseif (in_array($state, ['played', 'skipped'], true)) {
+            $activeLock = Cache::get($lockKey);
+            if (! is_array($activeLock) || (int) ($activeLock['donation_id'] ?? 0) === (int) $item->donation_id) {
+                Cache::forget($lockKey);
+            }
         }
 
         return response()->json(['message' => 'OK'])->header('Cache-Control', 'no-store, private');
