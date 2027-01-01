@@ -93,10 +93,16 @@ class CreatorController
 
     public function login(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => is_string($request->input('email')) ? strtolower(trim($request->input('email'))) : $request->input('email'),
+        ]);
+
         $data = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'regex:/^[A-Za-z0-9._%+-]+@gmail\.com$/i'],
             'password' => ['required', 'string'],
             'cf-turnstile-response' => [new TurnstileRule($request->ip(), 'login')],
+        ], [
+            'email.regex' => 'Login hanya mendukung email @gmail.com.',
         ]);
 
         $email = strtolower(trim($data['email']));

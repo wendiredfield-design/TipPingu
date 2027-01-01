@@ -32,7 +32,7 @@ class TurnstileHardeningRegressionTest extends TestCase
     private function seedUser(): User
     {
         $user = User::factory()->create([
-            'email' => 'turnstile-harden@example.test',
+            'email' => 'turnstile-harden@gmail.com',
             'password' => Hash::make('Password123'),
         ]);
         Creator::create([
@@ -57,20 +57,20 @@ class TurnstileHardeningRegressionTest extends TestCase
         ]);
 
         $this->postJson('/api/login', [
-            'email' => 'turnstile-harden@example.test',
+            'email' => 'turnstile-harden@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'reused-token-1',
         ])->assertOk();
 
         $this->postJson('/api/login', [
-            'email' => 'turnstile-harden@example.test',
+            'email' => 'turnstile-harden@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'reused-token-1',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['cf-turnstile-response']);
 
         $this->postJson('/api/login', [
-            'email' => 'turnstile-harden@example.test',
+            'email' => 'turnstile-harden@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'fresh-token-2',
         ])->assertOk();
@@ -148,7 +148,7 @@ class TurnstileHardeningRegressionTest extends TestCase
         $this->app->detectEnvironment(fn () => 'production');
         $this->assertTrue(app(TurnstileService::class)->isEnforced());
         $this->postJson('/api/login', [
-            'email' => 'prod@example.test',
+            'email' => 'prod@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'any-token',
         ])->assertUnprocessable()->assertJsonValidationErrors(['cf-turnstile-response']);
@@ -165,7 +165,7 @@ class TurnstileHardeningRegressionTest extends TestCase
         ]);
         $this->seedUser();
         $this->postJson('/api/login', [
-            'email' => 'turnstile-harden@example.test',
+            'email' => 'turnstile-harden@gmail.com',
             'password' => 'Password123',
             'turnstile_enabled' => '0',
             'cf-turnstile-response' => $this->turnstileToken(),

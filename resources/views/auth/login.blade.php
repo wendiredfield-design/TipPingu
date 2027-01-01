@@ -30,7 +30,7 @@
                     <div id="loginAlert" role="alert" hidden class="mb-4 rounded-xl border border-sk-danger/50 bg-sk-red/18 px-4 py-3 text-sm text-[#FF8A93]"></div>
 
                     <form id="pageLoginForm" class="space-y-4">
-                        <x-input id="email" name="email" type="email" label="Email" placeholder="nama@gmail.com" autocomplete="email" required />
+                        <x-input id="email" name="email" type="email" label="Email (@gmail.com)" placeholder="nama@gmail.com" autocomplete="email" hint="Hanya mendukung akun @gmail.com" required />
 
                         <div>
                             <x-input id="password" name="password" type="password" label="Password" placeholder="Masukkan password" autocomplete="current-password" required />
@@ -83,8 +83,12 @@
 
                 try {
                     const fd = new FormData(form);
+                    const emailVal = String(fd.get('email') || '').trim().toLowerCase();
+                    if (!/^[a-z0-9._%+-]+@gmail\.com$/i.test(emailVal)) {
+                        throw new Error('Login hanya mendukung email @gmail.com.');
+                    }
                     const payload = {
-                        email: String(fd.get('email') || '').trim(),
+                        email: emailVal,
                         password: String(fd.get('password') || ''),
                         'cf-turnstile-response': String(fd.get('cf-turnstile-response') || ''),
                     };

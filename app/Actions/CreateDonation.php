@@ -11,6 +11,7 @@ use App\Models\MediaAsset;
 use App\Services\DonationDiagnostics;
 use App\Services\Media\MediaUploadService;
 use App\Services\Media\VideoLinkService;
+use App\Services\Media\YouTubeSearchService;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -114,6 +115,9 @@ class CreateDonation
                 if ($mediaType === 'music') {
                     if (($videoInfo['provider'] ?? null) !== 'youtube' || empty($videoInfo['embed_url'])) {
                         abort(422, 'Musik YT harus dipilih dari hasil pencarian YouTube.');
+                    }
+                    if (! app(YouTubeSearchService::class)->isMusicVideo((string) $data['video_url'])) {
+                        abort(422, 'Link/video yang dipilih bukan kategori musik. Gunakan fitur MediaShare untuk video umum.');
                     }
                     $musicPrice = max(1000, (int) ($creator->music_price ?? 20000));
                     if ($requested !== $musicPrice) {

@@ -41,7 +41,7 @@ class TurnstileSecurityTest extends TestCase
 
         // Missing token -> 422
         $this->postJson('/api/login', [
-            'email' => 'turnstile@example.test',
+            'email' => 'turnstile@gmail.com',
             'password' => 'Password123',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['cf-turnstile-response']);
@@ -55,7 +55,7 @@ class TurnstileSecurityTest extends TestCase
         ]);
 
         $this->postJson('/api/login', [
-            'email' => 'turnstile@example.test',
+            'email' => 'turnstile@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'bad-token',
         ])->assertUnprocessable()
@@ -118,7 +118,7 @@ class TurnstileSecurityTest extends TestCase
         $this->app->detectEnvironment(fn () => 'production');
 
         $this->postJson('/api/login', [
-            'email' => 'prod@example.test',
+            'email' => 'prod@gmail.com',
             'password' => 'Password123',
             'cf-turnstile-response' => 'any-token',
         ])->assertUnprocessable()

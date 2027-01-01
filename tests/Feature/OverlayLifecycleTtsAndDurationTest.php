@@ -237,6 +237,39 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
         $this->assertSame(10_000_000_000, $resTrillion->json('media_duration.raw_seconds'));
     }
 
+    public function test_non_music_youtube_video_is_rejected_for_music_donation(): void
+    {
+        config([
+            'services.turnstile.enabled' => false,
+            'services.youtube.api_key' => 'test-yt-key',
+        ]);
+        Http::fake([
+            'www.googleapis.com/youtube/v3/videos*' => Http::response([
+                'items' => [
+                    [
+                        'id' => 'abc12345678',
+                        'snippet' => [
+                            'categoryId' => '22',
+                            'title' => 'Vlog Jalan Jalan Seharian',
+                            'channelTitle' => 'Vlog Channel',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->postJson('/api/donations', [
+            'username' => $this->creator->username,
+            'donor_name' => 'Budi',
+            'amount' => 20000,
+            'payment_method' => 'qris',
+            'media_type' => 'music',
+            'video_url' => 'https://www.youtube.com/watch?v=abc12345678',
+        ])->assertUnprocessable();
+
+        $this->assertStringContainsString('bukan kategori musik', (string) $res->json('message'));
+    }
+
     public function test_avatar_fallback_route_serves_uploaded_photo(): void
     {
         \Illuminate\Support\Facades\Storage::fake('public');

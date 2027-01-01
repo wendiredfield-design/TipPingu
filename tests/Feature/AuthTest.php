@@ -62,7 +62,7 @@ class AuthTest extends TestCase
     public function test_login_logout_and_token_revocation(): void
     {
         $user = User::factory()->create([
-            'email' => 'demo@example.test',
+            'email' => 'demo@gmail.com',
             'password' => Hash::make('Secret123'),
         ]);
         Creator::create([
@@ -73,14 +73,14 @@ class AuthTest extends TestCase
 
         // Bad password
         $this->postJson('/api/login', [
-            'email' => 'demo@example.test',
+            'email' => 'demo@gmail.com',
             'password' => 'WrongPassword',
             'cf-turnstile-response' => $this->turnstileToken('login'),
         ])->assertUnauthorized();
 
         // Good password
         $login = $this->postJson('/api/login', [
-            'email' => 'demo@example.test',
+            'email' => 'demo@gmail.com',
             'password' => 'Secret123',
             'cf-turnstile-response' => $this->turnstileToken('login'),
         ])->assertOk();
@@ -128,14 +128,14 @@ class AuthTest extends TestCase
     {
         for ($i = 0; $i < 5; $i++) {
             $this->postJson('/api/login', [
-                'email' => 'nobody@example.test',
+                'email' => 'nobody@gmail.com',
                 'password' => 'WrongPass1',
                 'cf-turnstile-response' => $this->turnstileToken('login'),
             ])->assertUnauthorized();
         }
 
         $this->postJson('/api/login', [
-            'email' => 'nobody@example.test',
+            'email' => 'nobody@gmail.com',
             'password' => 'WrongPass1',
             'cf-turnstile-response' => $this->turnstileToken('login'),
         ])->assertTooManyRequests();

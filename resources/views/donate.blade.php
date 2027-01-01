@@ -236,7 +236,7 @@
                                 <p id="musicSelectedTitle" class="mt-0.5 truncate text-xs font-semibold text-sk-text"></p>
                                 <p id="musicSelectedChannel" class="truncate text-[11px] text-sk-muted"></p>
                             </div>
-                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti</button>
+                            <button type="button" id="musicClearBtn" class="sk-btn sk-btn-secondary shrink-0 px-2.5 py-1.5 text-[11px]">Ganti Lagu</button>
                         </div>
                     </div>
                 </div>
@@ -585,6 +585,15 @@
             return safe;
         }
 
+        function fmtClockDur(seconds) {
+            const total = Math.max(0, Math.floor(Number(seconds || 0)));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
         function updateMediaPricingHint() {
             const currentAmount = Math.max(0, Number(amountInput?.value || 0));
             if (activeMediaType === 'music') {
@@ -596,19 +605,20 @@
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
                 const effectiveMin = Math.max(100, mediashareMinAmount, mediashareRatePerSecond);
                 const belowMin = currentAmount < effectiveMin || rawSec < 1;
+                const durSummary = `${fmtClockDur(rawSec)} (${rawSec.toLocaleString('id-ID')} detik)`;
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
                     mediaPricingHint.textContent = belowMin
                         ? `Minimal nominal Mediashare: Rp${effectiveMin.toLocaleString('id-ID')} · Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`
-                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(rawSec)}. Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`;
+                        : `Nominal Rp ${currentAmount.toLocaleString('id-ID')} = Durasi putar ${durSummary}.`;
                 }
                 if (msDurationText) {
                     msDurationText.textContent = belowMin
                         ? `Minimal nominal Mediashare yang diperlukan: Rp${effectiveMin.toLocaleString('id-ID')}.`
-                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(rawSec)}.`;
+                        : `Nominal Rp ${currentAmount.toLocaleString('id-ID')} = Durasi putar ${durSummary}`;
                 }
                 if (msDurationSub) {
-                    msDurationSub.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`;
+                    msDurationSub.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik (${fmtMediaDur(rawSec)}).`;
                 }
             } else if (mediaPricingHint) {
                 mediaPricingHint.hidden = true;
