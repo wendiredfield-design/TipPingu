@@ -172,7 +172,7 @@
         </div>
         <div id="headline"></div>
         <div id="message"></div>
-        <div id="musicCardWrap" hidden style="margin-top:8px;display:flex;align-items:center;gap:14px;text-align:left;">
+        <div id="musicCardWrap" hidden style="margin-top:8px;display:none;align-items:center;gap:14px;text-align:left;">
             <img id="musicCardThumb" src="" alt="Cover lagu" style="width:72px;height:72px;border-radius:10px;object-fit:cover;flex-shrink:0;border:1px solid rgba(16,185,129,0.4);background:#000;">
             <div style="min-width:0;flex:1;">
                 <p id="musicCardTitle" style="margin:0;font-size:15px;font-weight:800;color:#F5F5F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Memutar Lagu...</p>
@@ -1293,6 +1293,7 @@ if (preview) {
         if (!ev || !ev.action) return;
         if (ev.control_state) applyControlState(ev.control_state);
         if (ev.tts_settings) ttsSettings = { ...ttsSettings, ...ev.tts_settings };
+        if (ev.control) executeOverlayCommand(ev.control);
         if (ev.action === 'skip' && ev.id) {
             const i = queue.findIndex((q) => String(q.id) === String(ev.id));
             if (i > -1) queue.splice(i, 1);

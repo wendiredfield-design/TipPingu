@@ -6,13 +6,19 @@ namespace Tests\Feature;
 
 use App\Enums\FeeBearer;
 use App\Events\DonationAlertDispatched;
+use App\Events\OverlayControlEvent;
+use App\Events\OverlayControlSkip;
 use App\Models\Creator;
 use App\Models\Donation;
 use App\Models\OverlayQueue;
 use App\Models\User;
+use App\Services\Media\YouTubeSearchService;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -307,7 +313,7 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
                 ], 200),
         ]);
 
-        $yt = app(\App\Services\Media\YouTubeSearchService::class);
+        $yt = app(YouTubeSearchService::class);
         $this->assertFalse($yt->isMusicVideo('https://www.youtube.com/watch?v=blk12345678'));
         $this->assertTrue($yt->isMusicVideo('https://www.youtube.com/watch?v=ok_12345678'));
     }
@@ -333,14 +339,43 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('control.command_id', $cmdId)
             ->assertJsonPath('control.action', 'mute');
+
+        // Skip active playing alert -> marks queue item skipped without crashing
+        $donation = Donation::create([
+            'creator_id' => $this->creator->id,
+            'order_id' => 'ORDER-SKIP-CTRL-1',
+            'payment_type' => 'qris',
+            'currency' => 'IDR',
+            'donor_name' => 'Skip Tester',
+            'requested_amount' => 20000,
+            'gross_amount' => 20000,
+            'fee_bearer' => 'creator',
+            'message' => 'Test skip',
+            'media_type' => 'music',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'video_provider' => 'youtube',
+            'video_embed_url' => 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+        ]);
+        $donation->forceFill(['status' => 'paid', 'paid_at' => now()])->save();
+        $queue = OverlayQueue::create([
+            'donation_id' => $donation->id,
+            'creator_id' => $this->creator->id,
+            'state' => 'playing',
+        ]);
+
+        Event::fake([OverlayControlSkip::class, OverlayControlEvent::class]);
+        $skipRes = $this->postJson('/dashboard/overlay/control', ['action' => 'skip'])->assertOk();
+        $this->assertSame('skip', $skipRes->json('control.action'));
+        $this->assertSame('skipped', $queue->fresh()->state->value);
+        Event::assertDispatched(OverlayControlSkip::class);
     }
 
     public function test_avatar_fallback_route_serves_uploaded_photo(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('public');
+        Storage::fake('public');
         Sanctum::actingAs($this->user, ['creator:read']);
 
-        $img = \Illuminate\Http\UploadedFile::fake()->image('avatar.png', 120, 120);
+        $img = UploadedFile::fake()->image('avatar.png', 120, 120);
         $res = $this->post('/api/profile/photo', ['avatar' => $img], ['Accept' => 'application/json'])->assertOk();
         $avatarUrl = (string) $res->json('avatar_url');
 

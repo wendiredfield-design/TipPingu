@@ -376,6 +376,7 @@ class CreatorController
         Cache::put("overlay_cmd_{$creator->id}", $command, now()->addMinutes(5));
 
         $state = $creator->alertControlState();
+        $skippedPublicId = null;
         if ($action === 'pause') {
             $state['paused'] = true;
             $creator->alert_control_state = $state;
@@ -404,14 +405,16 @@ class CreatorController
                 ->first();
             if ($active !== null) {
                 $active->update(['state' => 'skipped']);
-                OverlayAlertSkipped::dispatch((string) $creator->overlay_token, $active->public_id);
+                $skippedPublicId = (string) $active->public_id;
+                OverlayControlSkip::dispatch((string) $creator->overlay_token, $skippedPublicId);
             }
         }
 
-        OverlayControlEvent::dispatch((string) $creator->overlay_token, $action, [
+        OverlayControlEvent::dispatch((string) $creator->overlay_token, $action, array_filter([
+            'id' => $skippedPublicId,
             'control_state' => $creator->alertControlState(),
             'control' => $command,
-        ]);
+        ], fn ($value): bool => $value !== null));
 
         return response()->json([
             'message' => match ($action) {
@@ -420,7 +423,7 @@ class CreatorController
                 'skip' => 'Alert aktif dilewati.',
                 'mute' => 'Audio overlay dibisukan.',
                 'unmute' => 'Audio overlay diaktifkan.',
-                'stop' => 'Overlay dihentikan dan antrean dibersihkan.',
+                'stop' => 'Overlay dihentikan.',
             },
             'control' => $command,
             'control_state' => $creator->alertControlState(),
