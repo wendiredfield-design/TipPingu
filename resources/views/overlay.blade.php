@@ -8,13 +8,24 @@
     <title>Overlay Donasi — TipPingu</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
-        html, body { background: transparent !important; margin: 0; padding: 0; overflow: hidden; }
+        html, body {
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
         #stage {
             position: fixed;
             inset: 0;
             display: flex;
             padding: 16px;
-            background: transparent;
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
             pointer-events: none;
         }
         #stage[data-position="top-left"] { align-items: flex-start; justify-content: flex-start; }
@@ -29,11 +40,12 @@
         #box {
             width: fit-content;
             max-width: min(640px, calc(100vw - 32px));
-            padding: 18px 22px;
+            padding: 14px 18px;
             border-radius: 16px;
-            background: transparent;
-            border: 1px solid var(--accent-color, #E32636);
-            box-shadow: none;
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
             color: #F5F5F5;
             text-align: center;
             opacity: 0;
@@ -50,16 +62,19 @@
         #box[data-font="serif"] { font-family: Georgia, "Times New Roman", serif; }
         #box[data-font="mono"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         #box[data-theme="minimal"] {
-            background: transparent;
-            box-shadow: none;
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
         }
         #box[data-channel="music"] {
             width: fit-content;
             max-width: min(460px, calc(100vw - 32px));
-            padding: 14px 18px;
-            border-color: rgba(16, 185, 129, 0.75);
-            background: transparent;
-            box-shadow: none;
+            padding: 12px 16px;
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
         }
         #box[data-channel="music"] #accentBar {
             background: linear-gradient(90deg, #10B981, #FDE047, #10B981);
@@ -180,8 +195,8 @@
         </div>
         <div id="headline"></div>
         <div id="message"></div>
-        <div id="musicCardWrap" hidden style="width:fit-content;max-width:100%;margin-top:8px;display:none;align-items:center;gap:14px;text-align:left;">
-            <img id="musicCardThumb" src="" alt="Cover lagu" style="width:72px;height:72px;border-radius:10px;object-fit:cover;flex-shrink:0;border:1px solid rgba(16,185,129,0.4);background:#000;">
+        <div id="musicCardWrap" hidden style="width:fit-content;max-width:100%;margin-top:8px;display:none;align-items:center;gap:14px;text-align:left;background:transparent;border:none;outline:none;box-shadow:none;">
+            <img id="musicCardThumb" src="" alt="Cover lagu" style="width:72px;height:72px;border-radius:10px;object-fit:cover;flex-shrink:0;border:none;outline:none;background:transparent;">
             <div style="min-width:0;flex:1;">
                 <p id="musicCardTitle" style="margin:0;font-size:15px;font-weight:800;color:#F5F5F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Memutar Lagu...</p>
                 <p id="musicCardArtist" style="margin:2px 0 0;font-size:12px;color:#6EE7B7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">YouTube Music</p>
@@ -189,16 +204,16 @@
             </div>
         </div>
         <div id="mediaTag" hidden></div>
-        <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
-            <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>
+        <div id="videoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:none;outline:none;box-shadow:none;background:transparent;aspect-ratio:16/9;">
+            <iframe id="videoFrame" title="Mediashare Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;outline:none;background:transparent;"></iframe>
         </div>
-        <div id="directVideoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;aspect-ratio:16/9;">
-            <video id="directVideoPlayer" playsinline autoplay style="width:100%;height:100%;object-fit:contain;"></video>
+        <div id="directVideoWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:none;outline:none;box-shadow:none;background:transparent;aspect-ratio:16/9;">
+            <video id="directVideoPlayer" playsinline autoplay style="width:100%;height:100%;object-fit:contain;background:transparent;"></video>
         </div>
-        <div id="imageWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#000;">
-            <img id="imageMediaEl" alt="Media donasi" style="max-width:100%;max-height:360px;display:block;margin:0 auto;object-fit:contain;">
+        <div id="imageWrap" hidden style="margin-top:12px;border-radius:10px;overflow:hidden;border:none;outline:none;box-shadow:none;background:transparent;">
+            <img id="imageMediaEl" alt="Media donasi" style="max-width:100%;max-height:360px;display:block;margin:0 auto;object-fit:contain;background:transparent;">
         </div>
-        <div id="linkCardWrap" hidden style="margin-top:12px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(227,38,54,0.35);font-size:12px;color:#E5E5E5;">
+        <div id="linkCardWrap" hidden style="margin-top:12px;padding:6px 10px;border-radius:10px;background:transparent;border:none;outline:none;box-shadow:none;font-size:12px;color:#E5E5E5;text-shadow:0 2px 6px rgba(0,0,0,0.9);">
             <span id="linkCardText">Tautan media tersedia untuk dibuka.</span>
         </div>
         @if (($channel ?? 'alert') === 'music')
@@ -741,8 +756,10 @@ function next() {
             videoWrap.style.margin = '12px 0 0';
             videoWrap.style.overflow = 'hidden';
             videoWrap.style.borderRadius = '10px';
-            videoWrap.style.border = '1px solid rgba(255,255,255,0.12)';
-            videoWrap.style.background = '#000';
+            videoWrap.style.border = 'none';
+            videoWrap.style.outline = 'none';
+            videoWrap.style.boxShadow = 'none';
+            videoWrap.style.background = 'transparent';
             if (isAudioEmbed) {
                 videoWrap.style.aspectRatio = '';
                 videoWrap.style.height = '160px';
