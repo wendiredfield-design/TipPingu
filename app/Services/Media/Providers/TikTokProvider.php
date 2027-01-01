@@ -38,13 +38,13 @@ class TikTokProvider extends AbstractMediaProvider
             }
         }
 
-        return $this->result($resolvedUrl, 'TikTok', $embed, $startSeconds, '9/16', 'social');
+        return $this->result($resolvedUrl, 'TikTok', $embed, $startSeconds, '16/9', 'social');
     }
 
     public function extractEmbedFromPath(string $path): ?string
     {
         if (preg_match('#/(?:video|v)/(\d{10,25})(?:$|/|\?)#', $path, $m) === 1) {
-            return "https://www.tiktok.com/player/v1/{$m[1]}?music_info=0&description=0&controls=1&autoplay=1";
+            return "https://www.tiktok.com/player/v1/{$m[1]}?music_info=0&description=0&controls=1&autoplay=1&rel=0&loop=0&native_context_menu=0";
         }
 
         return null;

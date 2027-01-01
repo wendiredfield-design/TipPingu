@@ -57,7 +57,7 @@ class Creator extends Model
     ];
 
     public const DEFAULT_TTS_SETTINGS = [
-        'provider' => 'auto', // auto | google_cloud | azure | elevenlabs | google_translate | browser
+        'provider' => 'auto', // auto | azure | elevenlabs | google_cloud | google_translate | browser
         'voice_gender' => 'female', // female | male
         'voice_name' => '',
         'language' => 'id-ID',
@@ -65,6 +65,7 @@ class Creator extends Model
         'pitch' => 0.0,
         'volume' => 85,
         'max_length' => 200,
+        'play_order' => 'tts_first', // tts_first | media_first
     ];
 
     public const DEFAULT_ALERT_CONTROL_STATE = [

@@ -338,10 +338,14 @@ class CreatorController
                 'updated_at' => $q->updated_at?->toIso8601String(),
             ]);
 
+        $ttsService = app(TextToSpeechService::class);
+        $ttsSettings = $creator->ttsSettings();
+
         return response()->json([
             'control_state' => $creator->alertControlState(),
-            'tts_settings' => $creator->ttsSettings(),
-            'tts_providers' => app(TextToSpeechService::class)->providerStatus(),
+            'tts_settings' => $ttsSettings,
+            'tts_providers' => $ttsService->providerStatus(),
+            'tts_summary' => $ttsService->activeProviderSummary((string) ($ttsSettings['provider'] ?? 'auto')),
             'playing' => $items->firstWhere('state', 'playing'),
             'queue' => $items->where('state', 'queued')->values(),
             'history' => $history->values(),
@@ -462,6 +466,7 @@ class CreatorController
             'tts_settings.pitch' => ['sometimes', 'numeric', 'min:-10', 'max:10'],
             'tts_settings.volume' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'tts_settings.max_length' => ['sometimes', 'integer', 'min:20', 'max:500'],
+            'tts_settings.play_order' => ['sometimes', 'in:tts_first,media_first'],
             'control_state' => ['sometimes', 'array'],
             'control_state.autoplay' => ['sometimes', 'boolean'],
             'control_state.video_enabled' => ['sometimes', 'boolean'],
@@ -499,6 +504,31 @@ class CreatorController
             'tts_settings' => $creator->ttsSettings(),
             'control_state' => $creator->alertControlState(),
         ])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function previewTts(Request $request, TextToSpeechService $tts)
+    {
+        $creator = $this->requireCreator($request);
+        $settings = $creator->ttsSettings();
+        foreach (['provider', 'voice_gender', 'language'] as $k) {
+            if ($request->filled($k)) {
+                $settings[$k] = (string) $request->query($k);
+            }
+        }
+        if ($request->filled('rate')) {
+            $settings['rate'] = max(0.5, min(2.0, (float) $request->query('rate')));
+        }
+        $sample = (string) $request->query('text', 'Semangat terus untuk kontennya! Saya kirim donasi sebesar sepuluh ribu rupiah. Semoga sukses selalu!');
+        $result = $tts->synthesize($sample, $settings);
+        if ($result === null || ! is_string($result['audio']) || $result['audio'] === '') {
+            return response()->json(['message' => 'Preview suara server tidak tersedia. Sistem akan memakai fallback browser lokal.'], 503);
+        }
+
+        return response($result['audio'], 200)
+            ->header('Content-Type', $result['content_type'])
+            ->header('X-TTS-Provider', $result['provider'])
+            ->header('X-TTS-Is-Neural', ($result['is_neural'] ?? false) ? '1' : '0')
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function testOverlayTts(Request $request): JsonResponse

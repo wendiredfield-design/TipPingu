@@ -217,6 +217,7 @@ class CreateDonation
                     'fee_amount' => $estimatedFee,
                     'net_amount' => $estimatedNet,
                     'mdr_rate' => bcadd($mdrRate, '0', 6),
+                    'play_duration_seconds' => self::estimateMediaDuration($creator, $requested, $mediaType)['duration_seconds'],
                     'status' => 'pending',
                 ])->save();
             }
@@ -318,6 +319,59 @@ class CreateDonation
             'fee_configured' => array_key_exists('fee_rate', $methodConfig),
             'payment_method' => $paymentMethod,
             'fee_bearer' => $creator->fee_bearer->value,
+        ];
+    }
+
+    /**
+     * Compute approved media play duration strictly from requested_amount (excluding Midtrans fees)
+     * and creator pricing configuration, preventing frontend duration tampering.
+     *
+     * @return array{duration_seconds: int, raw_seconds: int, rate_per_second: int, max_duration_seconds: int, min_amount: int, is_capped: bool, meets_minimum: bool}
+     */
+    public static function estimateMediaDuration(Creator $creator, int $requestedAmount, string $mediaType = 'video_link'): array
+    {
+        if ($mediaType === 'music') {
+            $maxDur = max(30, min(1200, (int) ($creator->music_max_duration_seconds ?? 360)));
+            $minAmt = max(1000, (int) ($creator->music_price ?? 20000));
+
+            return [
+                'duration_seconds' => $maxDur,
+                'raw_seconds' => $maxDur,
+                'rate_per_second' => 0,
+                'max_duration_seconds' => $maxDur,
+                'min_amount' => $minAmt,
+                'is_capped' => false,
+                'meets_minimum' => $requestedAmount >= $minAmt,
+            ];
+        }
+
+        if (! in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
+            return [
+                'duration_seconds' => 0,
+                'raw_seconds' => 0,
+                'rate_per_second' => 0,
+                'max_duration_seconds' => 0,
+                'min_amount' => (int) ($creator->min_amount ?? 1000),
+                'is_capped' => false,
+                'meets_minimum' => true,
+            ];
+        }
+
+        $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
+        $maxDur = max(10, min(1800, (int) ($creator->mediashare_max_duration_seconds ?? 180)));
+        $minAmt = max(1000, (int) ($creator->mediashare_min_amount ?? 10000));
+        $rawSeconds = (int) floor(max(0, $requestedAmount) / $rate);
+        $capped = min($maxDur, $rawSeconds);
+        $approved = max(5, $capped);
+
+        return [
+            'duration_seconds' => $approved,
+            'raw_seconds' => $rawSeconds,
+            'rate_per_second' => $rate,
+            'max_duration_seconds' => $maxDur,
+            'min_amount' => $minAmt,
+            'is_capped' => $rawSeconds > $maxDur,
+            'meets_minimum' => $requestedAmount >= $minAmt && $rawSeconds >= 5,
         ];
     }
 

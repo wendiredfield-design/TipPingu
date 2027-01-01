@@ -45,6 +45,7 @@ class Donation extends Model
             'net_amount' => 'decimal:2',
             'refund_amount' => 'decimal:2',
             'video_start_seconds' => 'integer',
+            'play_duration_seconds' => 'integer',
             'fee_bearer' => FeeBearer::class,
             'mdr_rate' => 'decimal:6',
             'status' => DonationStatus::class,

@@ -545,7 +545,9 @@
             const s = Math.max(0, Math.floor(Number(seconds || 0)));
             const m = Math.floor(s / 60);
             const rem = s % 60;
-            return m > 0 ? `${m} mnt ${rem} dtk` : `${rem} dtk`;
+            if (m > 0 && rem > 0) return `${m} menit ${rem} detik`;
+            if (m > 0) return `${m} menit`;
+            return `${rem} detik`;
         }
 
         function getVideoStartSeconds() {
@@ -578,16 +580,25 @@
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
                 const cappedSec = Math.min(mediashareMaxDuration, rawSec);
                 const isCapped = rawSec > mediashareMaxDuration;
-                const warn = currentAmount < mediashareMinAmount ? ` • Minimal mediashare Rp${mediashareMinAmount.toLocaleString('id-ID')}!` : '';
+                const minNeededFor5s = mediashareRatePerSecond * 5;
+                const belowMin = currentAmount < mediashareMinAmount || rawSec < 5;
+                const minInfo = belowMin
+                    ? ` · Minimal Rp${Math.max(mediashareMinAmount, minNeededFor5s).toLocaleString('id-ID')} (minimal 5 detik)`
+                    : '';
+                const capInfo = isCapped ? ' · Sudah mencapai batas maksimum' : '';
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
-                    mediaPricingHint.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')} / detik • Durasi tayang: ~${fmtMediaDur(cappedSec)} (maks ${fmtMediaDur(mediashareMaxDuration)})${warn}`;
+                    mediaPricingHint.textContent = belowMin
+                        ? `Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${minInfo}`
+                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar media selama ${fmtMediaDur(cappedSec)} (Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${capInfo})`;
                 }
                 if (msDurationText) {
-                    msDurationText.textContent = `Rp${currentAmount.toLocaleString('id-ID')} akan memutar video selama ${fmtMediaDur(cappedSec)}`;
+                    msDurationText.textContent = belowMin
+                        ? `Nominal belum memenuhi minimum (minimal Rp${Math.max(mediashareMinAmount, minNeededFor5s).toLocaleString('id-ID')} untuk 5 detik)`
+                        : `Rp${currentAmount.toLocaleString('id-ID')} akan memutar video selama ${fmtMediaDur(cappedSec)}`;
                 }
                 if (msDurationSub) {
-                    msDurationSub.textContent = `Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')} / detik • Maks ${fmtMediaDur(mediashareMaxDuration)}${isCapped ? ' (sudah mencapai batas maksimal)' : ''}${warn}`;
+                    msDurationSub.textContent = `Tarif Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik · Maksimal ${fmtMediaDur(mediashareMaxDuration)}${capInfo}${minInfo}`;
                 }
             } else if (mediaPricingHint) {
                 mediaPricingHint.hidden = true;

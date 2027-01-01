@@ -206,7 +206,6 @@ const headline = document.getElementById('headline');
 const message = document.getElementById('message');
 const mediaTag = document.getElementById('mediaTag');
 const videoWrap = document.getElementById('videoWrap');
-const videoFrame = document.getElementById('videoFrame');
 const directVideoWrap = document.getElementById('directVideoWrap');
 const directVideoPlayer = document.getElementById('directVideoPlayer');
 const imageWrap = document.getElementById('imageWrap');
@@ -219,16 +218,65 @@ const testTag = document.getElementById('testTag');
 const mediaPlayer = document.getElementById('mediaPlayer');
 const ttsPlayer = document.getElementById('ttsPlayer');
 const audioUnlockBtn = document.getElementById('audioUnlockBtn');
+let videoFrame = document.getElementById('videoFrame');
 let audioUnlocked = true;
 let controlState = { paused: false, muted: false, stopped: false, autoplay: true };
-let ttsSettings = { provider: 'auto', voice_gender: 'female', language: 'id-ID', rate: 0.96, pitch: 0.0, volume: 85, max_length: 200 };
+let ttsSettings = { provider: 'auto', voice_gender: 'female', language: 'id-ID', rate: 0.96, pitch: 0.0, volume: 85, max_length: 200, play_order: 'tts_first' };
 let pausedAtMs = null;
 let remainingDurationMs = 0;
+let nextTimer = null;
+let ytApiLoading = false;
+let ytApiReadyCallbacks = [];
 
 function effectiveAudioVolume() {
     const base = Number(settings.volume);
     const pct = Number.isFinite(base) ? base : 70;
     return Math.max(0, Math.min(1, pct / 100));
+}
+
+function effectiveTtsVolume() {
+    const base = Number(ttsSettings.volume ?? settings.volume);
+    const pct = Number.isFinite(base) ? base : 85;
+    return Math.max(0, Math.min(1, pct / 100));
+}
+
+function syncIframeAudioState() {
+    if (!videoFrame || !videoFrame.contentWindow) return;
+    const isMuted = Boolean(controlState.muted);
+    const volPct = Math.round(effectiveAudioVolume() * 100);
+    const src = videoFrame.getAttribute('src') || '';
+
+    if (src.includes('youtube')) {
+        try {
+            if (current?._ytPlayer) {
+                if (isMuted) current._ytPlayer.mute?.();
+                else current._ytPlayer.unMute?.();
+                current._ytPlayer.setVolume?.(volPct);
+            }
+            videoFrame.contentWindow.postMessage(JSON.stringify({
+                event: 'command',
+                func: isMuted ? 'mute' : 'unMute',
+                args: [],
+            }), '*');
+            videoFrame.contentWindow.postMessage(JSON.stringify({
+                event: 'command',
+                func: 'setVolume',
+                args: [volPct],
+            }), '*');
+        } catch (_) {}
+    } else if (src.includes('tiktok.com')) {
+        try {
+            videoFrame.contentWindow.postMessage({
+                type: isMuted ? 'mute' : 'unMute',
+                'x-tiktok-player': true,
+            }, 'https://www.tiktok.com');
+            videoFrame.contentWindow.postMessage({
+                type: 'setVolume',
+                value: volPct,
+                'x-tiktok-player': true,
+            }, 'https://www.tiktok.com');
+        } catch (_) {}
+    }
 }
 
 function showAudioUnlockButton() {
@@ -247,12 +295,32 @@ audioUnlockBtn?.addEventListener('click', () => {
         }
     } catch (_) {}
     const vol = effectiveAudioVolume();
-    [mediaPlayer, ttsPlayer, directVideoPlayer].forEach((el) => {
+    const ttsVol = effectiveTtsVolume();
+    [mediaPlayer, directVideoPlayer].forEach((el) => {
         if (!el) return;
         el.muted = Boolean(controlState.muted);
         el.volume = vol;
         if (el.getAttribute('src')) el.play?.().catch(() => {});
     });
+    if (ttsPlayer) {
+        ttsPlayer.muted = Boolean(controlState.muted);
+        ttsPlayer.volume = ttsVol;
+        if (ttsPlayer.getAttribute('src')) ttsPlayer.play?.().catch(() => {});
+    }
+    if (videoFrame?.contentWindow) {
+        syncIframeAudioState();
+        const src = videoFrame.getAttribute('src') || '';
+        if (src.includes('tiktok.com')) {
+            try {
+                videoFrame.contentWindow.postMessage({ type: 'play', 'x-tiktok-player': true }, 'https://www.tiktok.com');
+            } catch (_) {}
+        } else if (src.includes('youtube')) {
+            try {
+                current?._ytPlayer?.playVideo?.();
+                videoFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+            } catch (_) {}
+        }
+    }
 });
 
 // Convert integer Rupiah amount into natural Indonesian words for clearer TTS pronunciation
@@ -303,35 +371,49 @@ function pickIndonesianVoice() {
     const voices = window.speechSynthesis.getVoices() || [];
     const idVoices = voices.filter((v) => /^id[-_]/i.test(v.lang || '') || /indonesia/i.test(v.name || ''));
     if (!idVoices.length) return null;
+    const preferMale = String(ttsSettings.voice_gender || 'female').toLowerCase() === 'male';
     return (
+        (preferMale ? idVoices.find((v) => /ardi/i.test(v.name)) : idVoices.find((v) => /gadis/i.test(v.name))) ||
         idVoices.find((v) => /google/i.test(v.name)) ||
-        idVoices.find((v) => /gadis/i.test(v.name) && /natural|online|neural/i.test(v.name)) ||
-        idVoices.find((v) => /ardi/i.test(v.name) && /natural|online|neural/i.test(v.name)) ||
         idVoices.find((v) => /natural|online|neural/i.test(v.name)) ||
         idVoices[0]
     );
 }
 
 function speakWithBrowserFallback(text, alert, onDone) {
-    if (!window.speechSynthesis) {
+    let settled = false;
+    const finishSpeech = () => {
+        if (settled) return;
+        settled = true;
         onDone();
+    };
+    if (!window.speechSynthesis || !text) {
+        finishSpeech();
         return;
     }
     const run = () => {
-        if (current !== alert) return;
+        if (current !== alert || alert._state !== 'playing') {
+            finishSpeech();
+            return;
+        }
         try {
+            window.speechSynthesis.cancel?.();
             const u = new SpeechSynthesisUtterance(text);
-            u.lang = 'id-ID';
+            u.lang = ttsSettings.language || 'id-ID';
             const voice = pickIndonesianVoice();
             if (voice) u.voice = voice;
-            u.rate = 0.96;
+            u.rate = Math.max(0.5, Math.min(2.0, Number(ttsSettings.rate) || 0.96));
             u.pitch = 1.0;
-            u.volume = Math.max(0, Math.min(1, (Number(settings.volume) || 70) / 100));
-            u.onend = u.onerror = onDone;
+            u.volume = effectiveTtsVolume();
+            u.onend = finishSpeech;
+            u.onerror = finishSpeech;
             window.speechSynthesis.speak(u);
+            // Guard against Chromium/OBS SpeechSynthesis hanging without firing onend
+            const estMs = Math.max(4000, Math.min(15000, text.length * 85));
+            alert.timers?.push(setTimeout(finishSpeech, estMs));
         } catch (error) {
             console.warn('TipPingu overlay text-to-speech could not be played.', error);
-            onDone();
+            finishSpeech();
         }
     };
     const voices = window.speechSynthesis.getVoices?.() || [];
@@ -370,6 +452,7 @@ function applySettings(nextSettings) {
     box.dataset.animation = settings.animation;
     box.style.setProperty('--accent-color', settings.accent_color);
     box.style.setProperty('--text-size', `${settings.text_size}px`);
+    syncIframeAudioState();
 }
 
 function applyControlState(nextControl) {
@@ -378,17 +461,19 @@ function applyControlState(nextControl) {
     controlState = { ...controlState, ...nextControl };
     const effectiveMuted = Boolean(controlState.muted);
     const vol = effectiveAudioVolume();
+    const ttsVol = effectiveTtsVolume();
 
     if (mediaPlayer) { mediaPlayer.muted = effectiveMuted; mediaPlayer.volume = vol; }
-    if (ttsPlayer) { ttsPlayer.muted = effectiveMuted; ttsPlayer.volume = vol; }
+    if (ttsPlayer) { ttsPlayer.muted = effectiveMuted; ttsPlayer.volume = ttsVol; }
     if (directVideoPlayer) { directVideoPlayer.muted = effectiveMuted; directVideoPlayer.volume = vol; }
+    syncIframeAudioState();
 
     if (controlState.stopped) {
         if (current) end(false);
         return;
     }
 
-    if (controlState.paused && !wasPaused && current) {
+    if (controlState.paused && !wasPaused && current && current._state === 'playing') {
         pausedAtMs = Date.now();
         current.timers?.forEach(clearTimeout);
         current.timers = [];
@@ -396,17 +481,19 @@ function applyControlState(nextControl) {
         try { mediaPlayer?.pause?.(); } catch (_) {}
         try { directVideoPlayer?.pause?.(); } catch (_) {}
         try { window.speechSynthesis?.pause?.(); } catch (_) {}
+        try { current._ytPlayer?.pauseVideo?.(); } catch (_) {}
     } else if (!controlState.paused && wasPaused) {
-        if (current) {
+        if (current && current._state === 'playing') {
             const waitMs = Math.max(1500, remainingDurationMs || 5000);
             pausedAtMs = null;
             current.timers = [
-                setTimeout(() => end(true), waitMs),
+                setTimeout(() => current && end(true), waitMs),
             ];
-            try { ttsPlayer?.src && ttsPlayer.play?.().catch(() => {}); } catch (_) {}
-            try { mediaPlayer?.src && mediaPlayer.play?.().catch(() => {}); } catch (_) {}
-            try { directVideoPlayer?.src && directVideoPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { ttsPlayer?.getAttribute('src') && ttsPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { mediaPlayer?.getAttribute('src') && mediaPlayer.play?.().catch(() => {}); } catch (_) {}
+            try { directVideoPlayer?.getAttribute('src') && directVideoPlayer.play?.().catch(() => {}); } catch (_) {}
             try { window.speechSynthesis?.resume?.(); } catch (_) {}
+            try { current._ytPlayer?.playVideo?.(); } catch (_) {}
         } else {
             next();
         }
@@ -425,10 +512,11 @@ function add(alert) {
     }
     const now = Date.now();
     for (const [id, completedAt] of done) {
-        if (now - completedAt >= 30000) done.delete(id);
+        if (now - completedAt >= 300000) done.delete(id);
     }
-    if (now - (done.get(alert.id) || 0) < 30000) return;
+    if (now - (done.get(alert.id) || 0) < 300000) return;
     if (current?.id === alert.id || queue.some((q) => q.id === alert.id)) return;
+    alert._state = 'queued';
     queue.push(alert);
     next();
 }
@@ -472,10 +560,37 @@ function chime() {
     }
 }
 
+function ensureYouTubeApi(cb) {
+    if (window.YT && typeof window.YT.Player === 'function') {
+        cb();
+        return;
+    }
+    ytApiReadyCallbacks.push(cb);
+    if (ytApiLoading) return;
+    ytApiLoading = true;
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+        prev?.();
+        const cbs = ytApiReadyCallbacks.splice(0);
+        cbs.forEach((fn) => { try { fn(); } catch (_) {} });
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    tag.onerror = () => { ytApiLoading = false; };
+    document.head.appendChild(tag);
+}
+
 function next() {
-    if (current || !queue.length) return;
+    if (current || nextTimer || !queue.length) return;
     if (controlState.paused || controlState.stopped) return;
-    const alert = (current = queue.shift());
+    const alert = queue.shift();
+    alert._state = 'playing';
+    alert.timers = [];
+    alert.cleanups = [];
+    alert._ytPlayer = null;
+    alert._ackedPlayed = false;
+    current = alert;
 
     headline.replaceChildren();
     const headlineParts = [];
@@ -580,41 +695,242 @@ function next() {
     const hasAudioMedia = Boolean((mediaType === 'voice_note' || mediaType === 'audio' || provider === 'direct_audio') && alert.media?.url);
     const hasVideoUpload = Boolean((mediaType === 'video_upload' || (mediaType === 'video_link' && provider === 'direct_video')) && alert.media?.url && directVideoWrap && directVideoPlayer);
     const hasIframeMedia = Boolean((mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') && safeEmbedUrl);
+    const hasVisualOrAudioMedia = hasAudioMedia || hasVideoUpload || hasIframeMedia;
     const speechText = buildSpeechText(alert);
     const effMuted = Boolean(controlState.muted);
     const effVol = effectiveAudioVolume();
-    const shouldSpeak = Boolean(alert.tts && !hasAudioMedia && mediaType !== 'music' && settings.sound_enabled && !effMuted && effVol > 0 && speechText);
+    const effTtsVol = effectiveTtsVolume();
+    const playOrder = String(ttsSettings.play_order || 'tts_first') === 'media_first' ? 'media_first' : 'tts_first';
+    const shouldSpeak = Boolean(alert.tts && !hasAudioMedia && mediaType !== 'music' && settings.sound_enabled && !effMuted && effTtsVol > 0 && speechText);
     let pendingIframeSrc = '';
 
     if (imageWrap) imageWrap.hidden = true;
     if (imageMediaEl) imageMediaEl.removeAttribute('src');
     if (linkCardWrap) linkCardWrap.hidden = true;
 
+    const isLongMedia = ['music', 'video_link', 'voice_note', 'audio', 'video_upload'].includes(mediaType);
+    const duration = (isLongMedia && rawPlayDuration >= 5)
+        ? Math.min(1800, rawPlayDuration) * 1000
+        : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
+    remainingDurationMs = duration;
+
+    let spoken = !shouldSpeak;
+    let mediaDone = !hasVisualOrAudioMedia;
+    let durationElapsed = false;
+    let mediaTimerStarted = false;
+
+    const maybeCompleteAlert = () => {
+        if (current !== alert || alert._state !== 'playing') return;
+        if (spoken && mediaDone && (!hasVisualOrAudioMedia || durationElapsed || !isLongMedia)) {
+            end(true);
+        } else if (spoken && !hasVisualOrAudioMedia && durationElapsed) {
+            end(true);
+        }
+    };
+
+    const markMediaFinished = (reason) => {
+        if (current !== alert || alert._state !== 'playing' || mediaDone) return;
+        mediaDone = true;
+        durationElapsed = true;
+        if (playOrder === 'media_first' && shouldSpeak && !spoken) {
+            startTtsPlayback();
+            return;
+        }
+        maybeCompleteAlert();
+    };
+
+    const startMediaDurationClock = () => {
+        if (mediaTimerStarted || current !== alert || alert._state !== 'playing') return;
+        mediaTimerStarted = true;
+        if (musicProgressWrap && musicProgressBar) {
+            if (mediaType === 'music') {
+                musicProgressWrap.hidden = false;
+                musicProgressBar.style.transitionDuration = '0ms';
+                musicProgressBar.style.width = '0%';
+                requestAnimationFrame(() => {
+                    musicProgressBar.style.transitionDuration = `${duration}ms`;
+                    musicProgressBar.style.width = '100%';
+                });
+            } else {
+                musicProgressWrap.hidden = true;
+            }
+        }
+        alert.timers.push(setTimeout(() => {
+            durationElapsed = true;
+            if (hasVisualOrAudioMedia && !mediaDone) {
+                // Paid duration reached: stop media cleanly
+                markMediaFinished('duration_limit');
+            } else {
+                maybeCompleteAlert();
+            }
+        }, duration));
+    };
+
     const startDirectVideo = () => {
-        if (!hasVideoUpload || current !== alert) return;
+        if (!hasVideoUpload || current !== alert || alert._state !== 'playing') return;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
         directVideoWrap.hidden = false;
         directVideoPlayer.muted = effMuted;
         directVideoPlayer.volume = effVol;
-        directVideoPlayer.src = alert.media.url;
         directVideoPlayer.onloadedmetadata = () => {
             if (startSec > 0 && Number.isFinite(directVideoPlayer.duration)) {
                 directVideoPlayer.currentTime = Math.min(startSec, Math.max(0, directVideoPlayer.duration - 1));
             }
         };
+        directVideoPlayer.onended = () => markMediaFinished('direct_video_ended');
+        directVideoPlayer.onerror = () => {
+            console.warn('TipPingu overlay video failed to load.');
+            markMediaFinished('direct_video_error');
+        };
+        directVideoPlayer.src = alert.media.url;
         directVideoPlayer.play?.().catch((err) => {
             console.warn('TipPingu overlay video autoplay blocked or failed.', err);
             if (err?.name === 'NotAllowedError') showAudioUnlockButton();
         });
+        alert.timers.push(setTimeout(() => {
+            if (current === alert && !mediaDone && directVideoPlayer.readyState === 0) {
+                markMediaFinished('direct_video_load_timeout');
+            }
+        }, 15000));
+        startMediaDurationClock();
     };
 
     const startIframeMedia = () => {
-        if (!hasIframeMedia || !pendingIframeSrc || current !== alert) return;
+        if (!hasIframeMedia || !pendingIframeSrc || current !== alert || alert._state !== 'playing') return;
         if (directVideoWrap) directVideoWrap.hidden = true;
         if (directVideoPlayer) directVideoPlayer.removeAttribute('src');
+
+        const onWindowMessage = (ev) => {
+            if (current !== alert || alert._state !== 'playing') return;
+            const origin = String(ev.origin || '');
+            let msgData = ev.data;
+            if (typeof msgData === 'string') {
+                try { msgData = JSON.parse(msgData); } catch (_) {}
+            }
+            if (!msgData || typeof msgData !== 'object') return;
+
+            if (origin.includes('youtube')) {
+                if (msgData.event === 'infoDelivery' && msgData.info && msgData.info.playerState === 0) {
+                    markMediaFinished('youtube_postmessage_ended');
+                } else if (msgData.event === 'onStateChange' && msgData.info === 0) {
+                    markMediaFinished('youtube_state_ended');
+                } else if (msgData.event === 'onError') {
+                    markMediaFinished('youtube_postmessage_error');
+                }
+            } else if (origin.includes('tiktok.com') && (msgData['x-tiktok-player'] || msgData.type)) {
+                if (msgData.type === 'onPlayerReady') {
+                    syncIframeAudioState();
+                } else if (msgData.type === 'onStateChange' && msgData.value === 0) {
+                    markMediaFinished('tiktok_ended');
+                } else if (msgData.type === 'onError') {
+                    markMediaFinished('tiktok_error');
+                }
+            }
+        };
+        window.addEventListener('message', onWindowMessage);
+        alert.cleanups.push(() => window.removeEventListener('message', onWindowMessage));
+
+        videoFrame.onerror = () => markMediaFinished('iframe_error');
         videoFrame.src = pendingIframeSrc;
         videoWrap.hidden = false;
+
+        if (provider === 'youtube') {
+            ensureYouTubeApi(() => {
+                if (current !== alert || alert._state !== 'playing') return;
+                try {
+                    alert._ytPlayer = new window.YT.Player(videoFrame, {
+                        events: {
+                            onReady: (e) => {
+                                if (current !== alert) return;
+                                try {
+                                    if (effMuted) e.target.mute();
+                                    else e.target.unMute();
+                                    e.target.setVolume(Math.round(effVol * 100));
+                                    e.target.playVideo();
+                                } catch (_) {}
+                            },
+                            onStateChange: (e) => {
+                                if (e.data === 0) markMediaFinished('youtube_api_ended');
+                            },
+                            onError: () => markMediaFinished('youtube_api_error'),
+                        },
+                    });
+                } catch (_) {}
+            });
+        }
+
+        startMediaDurationClock();
+    };
+
+    const startAudioMedia = () => {
+        if (!hasAudioMedia || current !== alert || alert._state !== 'playing') return;
+        mediaPlayer.muted = effMuted;
+        mediaPlayer.volume = effVol;
+        mediaPlayer.onended = () => markMediaFinished('audio_ended');
+        mediaPlayer.onerror = () => {
+            console.warn('TipPingu overlay media could not be loaded.');
+            markMediaFinished('audio_error');
+        };
+        mediaPlayer.src = alert.media.url;
+        alert.timers.push(setTimeout(() => {
+            if (current !== alert || alert._state !== 'playing') return;
+            mediaPlayer.play().catch((error) => {
+                console.warn('TipPingu overlay media could not be played.', error);
+                if (error?.name === 'NotAllowedError') showAudioUnlockButton();
+                markMediaFinished('audio_play_failed');
+            });
+        }, 550));
+        alert.timers.push(setTimeout(() => {
+            if (current === alert && !mediaDone && mediaPlayer.readyState === 0) {
+                markMediaFinished('audio_load_timeout');
+            }
+        }, 15000));
+        startMediaDurationClock();
+    };
+
+    let ttsStarted = false;
+    const startTtsPlayback = () => {
+        if (ttsStarted || !shouldSpeak || current !== alert || alert._state !== 'playing') return;
+        ttsStarted = true;
+        let ttsSettled = false;
+        const doneSpeaking = () => {
+            if (ttsSettled || current !== alert || alert._state !== 'playing') return;
+            ttsSettled = true;
+            spoken = true;
+            if (playOrder === 'tts_first') {
+                if (hasVideoUpload) startDirectVideo();
+                else if (hasIframeMedia) startIframeMedia();
+                else startMediaDurationClock();
+            }
+            maybeCompleteAlert();
+        };
+        // Safety fallback so TTS stall never locks media or queue
+        alert.timers.push(setTimeout(doneSpeaking, 15000));
+        alert.timers.push(setTimeout(() => {
+            if (current !== alert || alert._state !== 'playing') return;
+            if (api && ttsPlayer) {
+                ttsPlayer.muted = effMuted;
+                ttsPlayer.volume = effTtsVol;
+                ttsPlayer.onended = doneSpeaking;
+                ttsPlayer.onerror = () => {
+                    console.warn('TipPingu server TTS failed; falling back to browser speech.');
+                    ttsPlayer.onended = ttsPlayer.onerror = null;
+                    ttsPlayer.removeAttribute('src');
+                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
+                };
+                ttsPlayer.src = `${api}/tts?text=${encodeURIComponent(speechText)}`;
+                ttsPlayer.play().catch((err) => {
+                    console.warn('TipPingu server TTS playback blocked or failed; falling back.', err);
+                    if (err?.name === 'NotAllowedError') showAudioUnlockButton();
+                    ttsPlayer.onended = ttsPlayer.onerror = null;
+                    ttsPlayer.removeAttribute('src');
+                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
+                });
+            } else {
+                speakWithBrowserFallback(speechText, alert, doneSpeaking);
+            }
+        }, 350));
     };
 
     if ((mediaType === 'image' || (mediaType === 'video_link' && provider === 'direct_image')) && alert.media?.url && imageWrap && imageMediaEl) {
@@ -630,7 +946,6 @@ function next() {
         mediaTag.textContent = `Mediashare Video${metaSuffix}`;
         videoFrame.removeAttribute('src');
         videoWrap.hidden = true;
-        if (!shouldSpeak) startDirectVideo();
     } else if (hasIframeMedia) {
         mediaTag.hidden = false;
         if (mediaType === 'music') {
@@ -644,9 +959,14 @@ function next() {
         const [basePart, hashPart] = safeEmbedUrl.split('#');
         const sep = basePart.includes('?') ? '&' : '?';
         let finalSrc = basePart.includes('autoplay=') || isAudioEmbed || provider === 'twitter' ? basePart : `${basePart}${sep}autoplay=1`;
+        if (provider === 'youtube') {
+            if (!finalSrc.includes('enablejsapi=')) finalSrc += `${finalSrc.includes('?') ? '&' : '?'}enablejsapi=1`;
+            if (!finalSrc.includes('origin=') && location.origin && location.origin !== 'null') {
+                finalSrc += `&origin=${encodeURIComponent(location.origin)}`;
+            }
+        }
         if (hashPart) finalSrc += `#${hashPart}`;
         pendingIframeSrc = finalSrc;
-        if (!shouldSpeak) startIframeMedia();
     } else if (mediaType === 'video_link' || mediaType === 'music' || mediaType === 'link') {
         mediaTag.hidden = false;
         const pLabel = providerLabels[provider] || 'Tautan';
@@ -678,125 +998,81 @@ function next() {
     if (!alert.is_test) ack(alert.id, 'playing');
     chime();
 
-    let spoken = !shouldSpeak;
-    let mediaDone = !hasAudioMedia;
-    let waited = false;
-
-    const finish = () => {
-        if (spoken && mediaDone && waited && current === alert) end(true);
-    };
-
-    const isLongMedia = ['music', 'video_link', 'voice_note', 'audio', 'video_upload'].includes(mediaType);
-    const duration = (isLongMedia && rawPlayDuration >= 5)
-        ? Math.min(1800, rawPlayDuration) * 1000
-        : Math.max(5, Math.min(60, Number(settings.alert_duration) || 12)) * 1000;
-    remainingDurationMs = duration;
-    if (musicProgressWrap && musicProgressBar) {
-        if (mediaType === 'music') {
-            musicProgressWrap.hidden = false;
-            musicProgressBar.style.transitionDuration = '0ms';
-            musicProgressBar.style.width = '0%';
-            requestAnimationFrame(() => {
-                musicProgressBar.style.transitionDuration = `${duration}ms`;
-                musicProgressBar.style.width = '100%';
-            });
-        } else {
-            musicProgressWrap.hidden = true;
-        }
-    }
-    alert.timers = [
-        setTimeout(() => { waited = true; finish(); }, duration),
-        setTimeout(() => current === alert && end(true), duration + 5000),
-    ];
+    // Global safety timeout so no alert can ever permanently lock the queue
+    alert.timers.push(setTimeout(() => current === alert && end(true), duration + 25000));
 
     if (hasAudioMedia) {
-        mediaPlayer.muted = effMuted;
-        mediaPlayer.volume = effVol;
-        mediaPlayer.src = alert.media.url;
-        mediaPlayer.onended = () => { mediaDone = true; finish(); };
-        mediaPlayer.onerror = () => {
-            console.warn('TipPingu overlay media could not be loaded.');
-            mediaDone = true;
-            finish();
-        };
-        setTimeout(() => {
-            if (current !== alert) return;
-            mediaPlayer.play().catch((error) => {
-                console.warn('TipPingu overlay media could not be played.', error);
-                if (error?.name === 'NotAllowedError') showAudioUnlockButton();
-                mediaDone = true;
-                finish();
-            });
-        }, 750);
-    } else if (!spoken) {
-        let mediaStartedAfterTts = false;
-        const triggerMediaAfterTts = () => {
-            if (mediaStartedAfterTts || current !== alert) return;
-            mediaStartedAfterTts = true;
-            if (hasVideoUpload) startDirectVideo();
-            else if (hasIframeMedia) startIframeMedia();
-        };
-        const doneSpeaking = () => {
-            spoken = true;
-            triggerMediaAfterTts();
-            finish();
-        };
-        // Safety fallback so video still starts even if TTS stalls
-        if (hasVideoUpload || hasIframeMedia) {
-            alert.timers.push(setTimeout(triggerMediaAfterTts, 8000));
+        startAudioMedia();
+    } else if (shouldSpeak && playOrder === 'tts_first') {
+        startTtsPlayback();
+    } else {
+        if (hasVideoUpload) startDirectVideo();
+        else if (hasIframeMedia) startIframeMedia();
+        else startMediaDurationClock();
+        if (shouldSpeak && playOrder === 'media_first' && !hasVisualOrAudioMedia) {
+            startTtsPlayback();
         }
-        setTimeout(() => {
-            if (current !== alert) return;
-            if (api && ttsPlayer) {
-                ttsPlayer.muted = effMuted;
-                ttsPlayer.volume = effVol;
-                ttsPlayer.onended = doneSpeaking;
-                ttsPlayer.onerror = () => {
-                    console.warn('TipPingu server TTS failed; falling back to browser speech.');
-                    ttsPlayer.removeAttribute('src');
-                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
-                };
-                ttsPlayer.src = `${api}/tts?text=${encodeURIComponent(speechText)}`;
-                ttsPlayer.play().catch((err) => {
-                    console.warn('TipPingu server TTS playback blocked or failed; falling back.', err);
-                    if (err?.name === 'NotAllowedError') showAudioUnlockButton();
-                    ttsPlayer.removeAttribute('src');
-                    speakWithBrowserFallback(speechText, alert, doneSpeaking);
-                });
-            } else {
-                speakWithBrowserFallback(speechText, alert, doneSpeaking);
-            }
-        }, 450);
     }
 }
 
 function end(played) {
-    if (!current) return;
+    if (!current || current._state === 'finishing' || current._state === 'completed') return;
     const alert = current;
-    current = null;
-    alert.timers.forEach(clearTimeout);
+    alert._state = 'finishing';
+
+    (alert.timers || []).forEach(clearTimeout);
+    alert.timers = [];
+    (alert.cleanups || []).forEach((fn) => { try { fn(); } catch (_) {} });
+    alert.cleanups = [];
+
+    try {
+        alert._ytPlayer?.stopVideo?.();
+        alert._ytPlayer?.destroy?.();
+    } catch (_) {}
+    alert._ytPlayer = null;
+
     try {
         window.speechSynthesis?.cancel();
     } catch (error) {
         console.warn('TipPingu overlay text-to-speech could not be stopped.', error);
     }
     try {
+        mediaPlayer.onended = null;
+        mediaPlayer.onerror = null;
         mediaPlayer.pause();
         mediaPlayer.removeAttribute('src');
+        mediaPlayer.load?.();
     } catch (error) {
         console.warn('TipPingu overlay media could not be stopped.', error);
     }
     try {
-        ttsPlayer?.pause?.();
-        ttsPlayer?.removeAttribute?.('src');
+        if (ttsPlayer) {
+            ttsPlayer.onended = null;
+            ttsPlayer.onerror = null;
+            ttsPlayer.pause?.();
+            ttsPlayer.removeAttribute?.('src');
+            ttsPlayer.load?.();
+        }
     } catch (_) {}
     try {
-        videoFrame.removeAttribute('src');
+        if (videoFrame) {
+            videoFrame.onerror = null;
+            const freshFrame = videoFrame.cloneNode(false);
+            freshFrame.removeAttribute('src');
+            videoFrame.replaceWith(freshFrame);
+            videoFrame = freshFrame;
+        }
         videoWrap.hidden = true;
     } catch (_) {}
     try {
-        directVideoPlayer?.pause?.();
-        directVideoPlayer?.removeAttribute?.('src');
+        if (directVideoPlayer) {
+            directVideoPlayer.onended = null;
+            directVideoPlayer.onerror = null;
+            directVideoPlayer.onloadedmetadata = null;
+            directVideoPlayer.pause?.();
+            directVideoPlayer.removeAttribute?.('src');
+            directVideoPlayer.load?.();
+        }
         if (directVideoWrap) directVideoWrap.hidden = true;
     } catch (_) {}
     if (imageWrap) imageWrap.hidden = true;
@@ -809,8 +1085,18 @@ function end(played) {
     }
     box.classList.remove('on');
     done.set(alert.id, Date.now());
-    if (played && !alert.is_test) ack(alert.id, 'played');
-    setTimeout(next, 600);
+    if (played && !alert.is_test && !alert._ackedPlayed) {
+        alert._ackedPlayed = true;
+        ack(alert.id, 'played');
+    }
+    alert._state = 'completed';
+    current = null;
+    if (!nextTimer) {
+        nextTimer = setTimeout(() => {
+            nextTimer = null;
+            next();
+        }, 600);
+    }
 }
 
 function reportPollingFailure(error) {

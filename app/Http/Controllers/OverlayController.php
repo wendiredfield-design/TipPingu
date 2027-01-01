@@ -158,6 +158,7 @@ class OverlayController
         return response($result['audio'], 200)
             ->header('Content-Type', $result['content_type'])
             ->header('X-TTS-Provider', $result['provider'])
+            ->header('X-TTS-Is-Neural', ($result['is_neural'] ?? false) ? '1' : '0')
             ->header('Cache-Control', 'private, max-age=900');
     }
 

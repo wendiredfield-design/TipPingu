@@ -570,7 +570,8 @@
                         </label>
                     </div>
                     <div id="ccProviderStatus" class="flex flex-wrap gap-1.5 text-[10px]"></div>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <p id="ccTtsActiveSummary" class="text-[11px] text-sk-secondary"></p>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <label class="text-xs text-sk-secondary">Provider TTS
                             <select id="ccTtsProvider" class="sk-input mt-1 text-xs">
                                 <option value="auto">Otomatis (Terbaik yang tersedia)</option>
@@ -587,8 +588,17 @@
                                 <option value="male">Pria</option>
                             </select>
                         </label>
+                        <label class="text-xs text-sk-secondary">Urutan TTS &amp; Media
+                            <select id="ccTtsPlayOrder" class="sk-input mt-1 text-xs">
+                                <option value="tts_first">TTS dulu, lalu Media</option>
+                                <option value="media_first">Media dulu, lalu TTS</option>
+                            </select>
+                        </label>
                         <label class="text-xs text-sk-secondary">Kecepatan (<span id="ccTtsRateLabel">0.96</span>x)
                             <input id="ccTtsRate" type="range" min="0.6" max="1.6" step="0.02" value="0.96" class="mt-2.5 w-full accent-[#E32636]">
+                        </label>
+                        <label class="text-xs text-sk-secondary">Volume TTS (<span id="ccTtsVolumeLabel">85</span>%)
+                            <input id="ccTtsVolume" type="range" min="0" max="100" step="1" value="85" class="mt-2.5 w-full accent-[#E32636]">
                         </label>
                         <label class="text-xs text-sk-secondary">Maks Panjang Pesan TTS
                             <input id="ccTtsMaxLen" type="number" min="20" max="500" value="200" class="sk-input mt-1 text-xs">
@@ -602,7 +612,8 @@
                         <label class="inline-flex items-center gap-2"><input id="ccShowNoMsg" type="checkbox" class="accent-[#E32636]" checked>Alert Tanpa Pesan</label>
                         <label class="inline-flex items-center gap-2"><input id="ccShowWithMsg" type="checkbox" class="accent-[#E32636]" checked>Alert Dengan Pesan</label>
                     </div>
-                    <div class="flex justify-end">
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                        <x-button id="ccPreviewTtsBtn" type="button" variant="secondary" size="sm">Preview Suara</x-button>
                         <x-button id="ccSavePrefsBtn" type="submit" size="sm">Simpan Pengaturan Control Center</x-button>
                     </div>
                 </form>

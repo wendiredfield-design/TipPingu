@@ -14,31 +14,73 @@ class TextToSpeechService
      * Report which TTS providers are configured via server-side environment keys.
      * Never exposes API key values.
      *
-     * @return array<string, array{configured: bool, label: string}>
+     * @return array<string, array{configured: bool, is_neural: bool, label: string}>
      */
     public function providerStatus(): array
     {
         return [
-            'google_cloud' => [
-                'configured' => $this->isConfigured('services.tts.google_cloud.api_key'),
-                'label' => 'Google Cloud Neural2 / WaveNet (id-ID)',
-            ],
             'azure' => [
                 'configured' => $this->isConfigured('services.tts.azure.api_key') && $this->isConfigured('services.tts.azure.region'),
-                'label' => 'Microsoft Azure Neural TTS (Gadis / Ardi)',
+                'is_neural' => true,
+                'label' => 'Microsoft Azure Neural (id-ID-GadisNeural / ArdiNeural)',
             ],
             'elevenlabs' => [
-                'configured' => $this->isConfigured('services.tts.elevenlabs.api_key'),
+                'configured' => $this->isConfigured('services.tts.elevenlabs.api_key')
+                    && ($this->isConfigured('services.tts.elevenlabs.voice_id_female') || $this->isConfigured('services.tts.elevenlabs.voice_id_male')),
+                'is_neural' => true,
                 'label' => 'ElevenLabs Multilingual v2',
+            ],
+            'google_cloud' => [
+                'configured' => $this->isConfigured('services.tts.google_cloud.api_key'),
+                'is_neural' => true,
+                'label' => 'Google Cloud Neural2 / WaveNet (id-ID)',
             ],
             'google_translate' => [
                 'configured' => true,
-                'label' => 'Google Translate TTS (Gratis / Standar id-ID)',
+                'is_neural' => false,
+                'label' => 'Google Translate TTS (Fallback Gratis — Bukan Neural AI)',
             ],
             'browser' => [
                 'configured' => true,
-                'label' => 'Browser SpeechSynthesis (Fallback Lokal)',
+                'is_neural' => false,
+                'label' => 'Browser SpeechSynthesis (Fallback Lokal — Bukan Neural AI)',
             ],
+        ];
+    }
+
+    /**
+     * @return array{active_provider: string, is_neural: bool, message: string}
+     */
+    public function activeProviderSummary(string $preferred = 'auto'): array
+    {
+        $status = $this->providerStatus();
+        $order = match ($preferred) {
+            'azure' => ['azure', 'elevenlabs', 'google_cloud', 'google_translate', 'browser'],
+            'elevenlabs' => ['elevenlabs', 'azure', 'google_cloud', 'google_translate', 'browser'],
+            'google_cloud' => ['google_cloud', 'azure', 'elevenlabs', 'google_translate', 'browser'],
+            'google_translate' => ['google_translate', 'browser'],
+            'browser' => ['browser'],
+            default => ['azure', 'elevenlabs', 'google_cloud', 'google_translate', 'browser'],
+        };
+
+        foreach ($order as $key) {
+            if (($status[$key]['configured'] ?? false) === true) {
+                $isNeural = (bool) ($status[$key]['is_neural'] ?? false);
+
+                return [
+                    'active_provider' => $key,
+                    'is_neural' => $isNeural,
+                    'message' => $isNeural
+                        ? 'Neural AI TTS aktif: '.$status[$key]['label']
+                        : 'Mode Fallback (Bukan Neural AI): API key Azure / ElevenLabs / Google Cloud belum diatur di server.',
+                ];
+            }
+        }
+
+        return [
+            'active_provider' => 'browser',
+            'is_neural' => false,
+            'message' => 'Mode Fallback Lokal (Browser SpeechSynthesis).',
         ];
     }
 
@@ -68,6 +110,12 @@ class TextToSpeechService
             '/\bmksh\b/iu' => 'terima kasih',
             '/\bmakasih\b/iu' => 'terima kasih',
             '/\bthx\b/iu' => 'terima kasih',
+            '/\bbgt\b/iu' => 'banget',
+            '/\borg\b/iu' => 'orang',
+            '/\bsm\b/iu' => 'sama',
+            '/\bklo\b/iu' => 'kalau',
+            '/\bbkn\b/iu' => 'bukan',
+            '/\bdr\b/iu' => 'dari',
             '/\bRP\.?\s*(\d{1,3}(?:[.,]\d{3})+)/iu' => '$1 rupiah',
             '/\bRP\.?\s*(\d+)\b/iu' => '$1 rupiah',
             '/(\d+)\s*rb\b/iu' => '$1 ribu',
@@ -161,27 +209,29 @@ class TextToSpeechService
         }
 
         $order = match ($preferred) {
+            'azure' => ['azure', 'elevenlabs', 'google_cloud', 'google_translate'],
+            'elevenlabs' => ['elevenlabs', 'azure', 'google_cloud', 'google_translate'],
             'google_cloud' => ['google_cloud', 'azure', 'elevenlabs', 'google_translate'],
-            'azure' => ['azure', 'google_cloud', 'elevenlabs', 'google_translate'],
-            'elevenlabs' => ['elevenlabs', 'google_cloud', 'azure', 'google_translate'],
             'google_translate' => ['google_translate'],
             'browser' => [],
-            default => ['elevenlabs', 'azure', 'google_cloud', 'google_translate'],
+            default => ['azure', 'elevenlabs', 'google_cloud', 'google_translate'],
         };
 
         foreach ($order as $provider) {
             $audio = match ($provider) {
-                'google_cloud' => $this->synthesizeGoogleCloud($text, $gender, $language, $rate, $pitch),
                 'azure' => $this->synthesizeAzure($text, $gender, $language, $rate, $pitch),
                 'elevenlabs' => $this->synthesizeElevenLabs($text, $gender),
+                'google_cloud' => $this->synthesizeGoogleCloud($text, $gender, $language, $rate, $pitch),
                 'google_translate' => $this->synthesizeGoogleTranslate($text, $language),
                 default => null,
             };
 
             if (is_string($audio) && $audio !== '') {
+                $isNeural = in_array($provider, ['azure', 'elevenlabs', 'google_cloud'], true);
                 $payload = [
                     'audio' => $audio,
                     'provider' => $provider,
+                    'is_neural' => $isNeural,
                     'content_type' => 'audio/mpeg',
                 ];
                 Cache::put($cacheKey, $payload, now()->addMinutes(20));
@@ -200,6 +250,7 @@ class TextToSpeechService
             return null;
         }
 
+        // Prefer WaveNet id-ID voices (Neural2 currently unavailable for id-ID on most regions)
         $voiceName = $gender === 'male' ? 'id-ID-Wavenet-B' : 'id-ID-Wavenet-A';
         try {
             $response = Http::connectTimeout(3)->timeout(6)->post(
@@ -252,13 +303,14 @@ class TextToSpeechService
         $ratePct = (int) round(($rate - 1.0) * 100);
         $pitchPct = (int) round($pitch * 2);
         $escapedText = htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $ssmlText = preg_replace('/\.\s+/', '.<break time="220ms"/> ', $escapedText) ?? $escapedText;
         $ssml = sprintf(
             '<speak version="1.0" xml:lang="%s"><voice name="%s"><prosody rate="%+d%%" pitch="%+d%%">%s</prosody></voice></speak>',
             htmlspecialchars($language ?: 'id-ID', ENT_XML1 | ENT_QUOTES, 'UTF-8'),
             $voice,
             $ratePct,
             $pitchPct,
-            $escapedText,
+            $ssmlText,
         );
 
         try {

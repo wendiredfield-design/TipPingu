@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\FeeBearer;
+use App\Events\DonationAlertDispatched;
+use App\Models\Creator;
+use App\Models\Donation;
+use App\Models\OverlayQueue;
+use App\Models\User;
+use App\Services\Payment\PaymentGateway;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class OverlayLifecycleTtsAndDurationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    private Creator $creator;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->user = User::factory()->create();
+        $this->creator = Creator::create([
+            'user_id' => $this->user->id,
+            'username' => 'tippingu_test',
+            'display_name' => 'TipPingu Test',
+            'min_amount' => 1000,
+            'mediashare_rate_per_second' => 100,
+            'mediashare_min_amount' => 5000,
+            'mediashare_max_duration_seconds' => 180,
+            'fee_bearer' => FeeBearer::Donor,
+        ]);
+    }
+
+    public function test_estimate_and_donation_compute_backend_duration_and_resist_tampering(): void
+    {
+        $cases = [
+            [5000, 50, false],
+            [10000, 100, false],
+            [15000, 150, false],
+            [20000, 180, true], // capped at 3 minutes (180s)
+        ];
+
+        foreach ($cases as [$amount, $expectedSeconds, $expectedCapped]) {
+            $res = $this->getJson("/api/creators/{$this->creator->username}/estimate?amount={$amount}&payment_method=qris&media_type=video_link")
+                ->assertOk();
+
+            $this->assertSame($expectedSeconds, $res->json('media_duration.duration_seconds'));
+            $this->assertSame($expectedCapped, $res->json('media_duration.is_capped'));
+            $this->assertGreaterThan($amount, $res->json('gross_amount'), 'Donor fee bearer bumps gross_amount, which must not inflate duration.');
+        }
+
+        // Mock Midtrans gateway and Turnstile disabled for store()
+        config(['services.turnstile.enabled' => false]);
+        $this->mock(PaymentGateway::class, function ($mock): void {
+            $mock->shouldReceive('charge')->andReturn([
+                'transaction_id' => 'tx-dur-1',
+                'payment_type' => 'qris',
+                'qr_url' => 'https://example.test/qr.png',
+                'details' => ['method' => 'qris'],
+            ]);
+        });
+
+        $storeRes = $this->postJson('/api/donations', [
+            'username' => $this->creator->username,
+            'donor_name' => 'Budi',
+            'amount' => 10000,
+            'payment_method' => 'qris',
+            'media_type' => 'video_link',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'play_duration_seconds' => 9999, // attempted tampering
+            'duration_seconds' => 3600, // attempted tampering within validation max
+        ])->assertCreated();
+
+        $donation = Donation::where('order_id', $storeRes->json('order_id'))->firstOrFail();
+        $this->assertSame(100, $donation->play_duration_seconds);
+
+        // Changing creator rate later must NOT alter existing donation's approved duration
+        $this->creator->update(['mediashare_rate_per_second' => 200, 'mediashare_max_duration_seconds' => 60]);
+        $payload = DonationAlertDispatched::payload($donation->fresh());
+        $this->assertSame(100, $payload['play_duration']);
+    }
+
+    public function test_neural_tts_used_when_configured_and_fallback_when_unavailable(): void
+    {
+        $token = (string) $this->creator->overlay_token;
+
+        config([
+            'services.tts.azure.api_key' => 'azure-key-123',
+            'services.tts.azure.region' => 'southeastasia',
+        ]);
+        Http::fake([
+            'southeastasia.tts.speech.microsoft.com/*' => Http::response('AZURE_NEURAL_MP3', 200, ['Content-Type' => 'audio/mpeg']),
+        ]);
+
+        $neuralRes = $this->get("/api/overlay/{$token}/tts?text=Budi+mengirim+sepuluh+ribu+rupiah")
+            ->assertOk();
+        $this->assertSame('azure', $neuralRes->headers->get('X-TTS-Provider'));
+        $this->assertSame('1', $neuralRes->headers->get('X-TTS-Is-Neural'));
+        $this->assertSame('AZURE_NEURAL_MP3', $neuralRes->getContent());
+
+        // Now clear Azure key -> fallback must be flagged as non-neural
+        config(['services.tts.azure.api_key' => '']);
+        Http::fake([
+            'translate.googleapis.com/translate_tts*' => Http::response('FALLBACK_MP3', 200, ['Content-Type' => 'audio/mpeg']),
+        ]);
+
+        $fallbackRes = $this->get("/api/overlay/{$token}/tts?text=Donasi+kedua+lima+ribu+rupiah")
+            ->assertOk();
+        $this->assertSame('google_translate', $fallbackRes->headers->get('X-TTS-Provider'));
+        $this->assertSame('0', $fallbackRes->headers->get('X-TTS-Is-Neural'));
+    }
+
+    public function test_creator_tts_preferences_and_mute_unmute_persist_per_creator(): void
+    {
+        Sanctum::actingAs($this->user, ['creator:overlay', 'creator:read']);
+
+        $this->patchJson('/api/creator/overlay/preferences', [
+            'tts_enabled' => true,
+            'tts_settings' => [
+                'provider' => 'azure',
+                'voice_gender' => 'male',
+                'rate' => 1.12,
+                'volume' => 90,
+                'play_order' => 'media_first',
+            ],
+        ])->assertOk();
+
+        $this->postJson('/api/creator/overlay/mute')->assertOk()->assertJsonPath('control_state.muted', true);
+        $this->postJson('/api/creator/overlay/unmute')->assertOk()->assertJsonPath('control_state.muted', false);
+
+        $fresh = $this->creator->fresh();
+        $this->assertSame('azure', $fresh->ttsSettings()['provider']);
+        $this->assertSame('male', $fresh->ttsSettings()['voice_gender']);
+        $this->assertSame(90, $fresh->ttsSettings()['volume']);
+        $this->assertSame('media_first', $fresh->ttsSettings()['play_order']);
+        $this->assertFalse($fresh->alertControlState()['muted']);
+    }
+
+    public function test_three_sequential_donations_ack_and_advance_cleanly(): void
+    {
+        $token = (string) $this->creator->overlay_token;
+        $donations = [];
+        foreach ([1, 2, 3] as $i) {
+            $d = Donation::create([
+                'creator_id' => $this->creator->id,
+                'order_id' => "ORDER-SEQ-{$i}",
+                'payment_type' => 'qris',
+                'currency' => 'IDR',
+                'donor_name' => "Donatur {$i}",
+                'requested_amount' => 10000,
+                'gross_amount' => 10000,
+                'fee_bearer' => 'creator',
+                'message' => "Pesan {$i}",
+                'media_type' => 'video_link',
+                'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                'video_provider' => 'youtube',
+                'video_embed_url' => 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+            ]);
+            $d->forceFill(['status' => 'paid', 'paid_at' => now(), 'play_duration_seconds' => 100])->save();
+            $q = OverlayQueue::create(['donation_id' => $d->id, 'creator_id' => $this->creator->id, 'state' => 'queued']);
+            $donations[] = [$d, $q];
+        }
+
+        foreach ($donations as $idx => [$d, $q]) {
+            $pending = $this->getJson("/api/overlay/{$token}/pending?channel=mediashare")->assertOk();
+            $this->assertCount(3 - $idx, $pending->json('data'));
+            $this->assertSame($q->public_id, $pending->json('data.0.id'));
+
+            $this->postJson("/api/overlay/{$token}/ack/{$q->public_id}", ['state' => 'playing'])->assertOk();
+            $this->postJson("/api/overlay/{$token}/ack/{$q->public_id}", ['state' => 'played'])->assertOk();
+        }
+
+        $finalPending = $this->getJson("/api/overlay/{$token}/pending?channel=mediashare")->assertOk();
+        $this->assertCount(0, $finalPending->json('data'));
+    }
+}

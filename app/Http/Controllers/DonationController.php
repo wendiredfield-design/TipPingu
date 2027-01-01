@@ -30,9 +30,17 @@ class DonationController
         $data = $request->validate([
             'amount' => ['required', 'integer', "min:{$minAmount}", "max:{$maxGlobal}"],
             'payment_method' => ['sometimes', 'required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
+            'media_type' => ['sometimes', 'string', 'in:text,video_link,music,voice_note,audio,image,video_upload,link'],
         ]);
 
-        return response()->json(CreateDonation::estimateFee($creator, (int) $data['amount'], $data['payment_method'] ?? 'qris'));
+        $estimate = CreateDonation::estimateFee($creator, (int) $data['amount'], $data['payment_method'] ?? 'qris');
+        $estimate['media_duration'] = CreateDonation::estimateMediaDuration(
+            $creator,
+            (int) $data['amount'],
+            (string) ($data['media_type'] ?? 'video_link'),
+        );
+
+        return response()->json($estimate);
     }
 
     public function store(StoreDonationRequest $request, CreateDonation $action, DonationDiagnostics $diagnostics): JsonResponse

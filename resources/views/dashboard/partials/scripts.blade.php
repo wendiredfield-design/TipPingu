@@ -1499,14 +1499,24 @@ async function loadControlCenterQueue() {
             }));
         }
 
+        const activeSum = document.getElementById('ccTtsActiveSummary');
+        if (activeSum && d.tts_summary) {
+            activeSum.textContent = d.tts_summary.message || '';
+            activeSum.className = 'text-[11px] ' + (d.tts_summary.is_neural ? 'text-emerald-300' : 'text-amber-300');
+        }
+
         if (d.tts_settings) {
             const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
             setVal('ccTtsProvider', d.tts_settings.provider || 'auto');
             setVal('ccTtsGender', d.tts_settings.voice_gender || 'female');
+            setVal('ccTtsPlayOrder', d.tts_settings.play_order || 'tts_first');
             setVal('ccTtsRate', d.tts_settings.rate ?? 0.96);
+            setVal('ccTtsVolume', d.tts_settings.volume ?? 85);
             setVal('ccTtsMaxLen', d.tts_settings.max_length ?? 200);
             const rLabel = document.getElementById('ccTtsRateLabel');
             if (rLabel) rLabel.textContent = Number(d.tts_settings.rate ?? 0.96).toFixed(2);
+            const vLabel = document.getElementById('ccTtsVolumeLabel');
+            if (vLabel) vLabel.textContent = String(d.tts_settings.volume ?? 85);
         }
         if (d.control_state) {
             const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
@@ -1622,6 +1632,10 @@ document.getElementById('ccTtsRate')?.addEventListener('input', (e) => {
     const lbl = document.getElementById('ccTtsRateLabel');
     if (lbl) lbl.textContent = Number(e.target.value || 0.96).toFixed(2);
 });
+document.getElementById('ccTtsVolume')?.addEventListener('input', (e) => {
+    const lbl = document.getElementById('ccTtsVolumeLabel');
+    if (lbl) lbl.textContent = String(e.target.value || 85);
+});
 ['pause', 'resume', 'stop'].forEach((act) => {
     const id = `cc${act.charAt(0).toUpperCase()}${act.slice(1)}Btn`;
     document.getElementById(id)?.addEventListener('click', async () => {
@@ -1676,6 +1690,54 @@ document.getElementById('ccTestMediaBtn')?.addEventListener('click', async () =>
         notify(res.message, 'success');
     } catch (err) { notify(err.message, 'error'); }
 });
+let ccPreviewAudio = null;
+document.getElementById('ccPreviewTtsBtn')?.addEventListener('click', async () => {
+    const provider = document.getElementById('ccTtsProvider')?.value || 'auto';
+    const gender = document.getElementById('ccTtsGender')?.value || 'female';
+    const rate = Number(document.getElementById('ccTtsRate')?.value || 0.96);
+    const vol = Math.max(0, Math.min(1, Number(document.getElementById('ccTtsVolume')?.value ?? 85) / 100));
+    const sample = 'Halo! Terima kasih sudah mendukung kreator dengan donasi sepuluh ribu rupiah.';
+    if (ccPreviewAudio) {
+        try { ccPreviewAudio.pause(); } catch (_) {}
+        ccPreviewAudio = null;
+    }
+    if (provider === 'browser') {
+        if (!window.speechSynthesis) return notify('Browser tidak mendukung SpeechSynthesis.', 'error');
+        const u = new SpeechSynthesisUtterance(sample);
+        u.lang = 'id-ID';
+        u.rate = rate;
+        u.volume = vol;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+        notify('Preview suara via Browser SpeechSynthesis (Fallback Lokal).', 'info');
+        return;
+    }
+    try {
+        const res = await fetch(`/api/creator/tts/preview?provider=${encodeURIComponent(provider)}&voice_gender=${encodeURIComponent(gender)}&rate=${encodeURIComponent(rate)}&text=${encodeURIComponent(sample)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || 'Preview TTS gagal.');
+        }
+        const usedProvider = res.headers.get('X-TTS-Provider') || provider;
+        const isNeural = res.headers.get('X-TTS-Is-Neural') === '1';
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        ccPreviewAudio = new Audio(url);
+        ccPreviewAudio.volume = vol;
+        ccPreviewAudio.onended = () => URL.revokeObjectURL(url);
+        await ccPreviewAudio.play();
+        notify(
+            isNeural
+                ? `Preview Neural AI TTS aktif (${usedProvider}).`
+                : `Preview suara mode fallback (${usedProvider} — bukan Neural AI).`,
+            isNeural ? 'success' : 'warning',
+        );
+    } catch (err) {
+        notify(err.message || 'Preview suara gagal; coba fallback browser.', 'error');
+    }
+});
 document.getElementById('ccPreferencesForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -1686,7 +1748,9 @@ document.getElementById('ccPreferencesForm')?.addEventListener('submit', async (
                 tts_settings: {
                     provider: document.getElementById('ccTtsProvider')?.value || 'auto',
                     voice_gender: document.getElementById('ccTtsGender')?.value || 'female',
+                    play_order: document.getElementById('ccTtsPlayOrder')?.value || 'tts_first',
                     rate: Number(document.getElementById('ccTtsRate')?.value || 0.96),
+                    volume: Number(document.getElementById('ccTtsVolume')?.value ?? 85),
                     max_length: Number(document.getElementById('ccTtsMaxLen')?.value || 200),
                 },
                 control_state: {

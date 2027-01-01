@@ -88,6 +88,10 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
             CheckAbilities::class.':creator:overlay',
             'throttle:5,1,creator_overlay_test_tts',
         ]);
+        Route::get('tts/preview', 'previewTts')->middleware([
+            CheckAbilities::class.':creator:overlay',
+            'throttle:10,1,creator_tts_preview',
+        ]);
         Route::post('overlay/test-media', 'testOverlayMedia')->middleware([
             CheckAbilities::class.':creator:overlay',
             'throttle:5,1,creator_overlay_test_media',

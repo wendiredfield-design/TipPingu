@@ -252,7 +252,7 @@ class TipPinguUpgradeTest extends TestCase
         $this->assertStringNotContainsString("videoWrap.style.aspectRatio = '9 / 16'", $overlay);
         $this->assertStringContainsString("videoWrap.style.aspectRatio = '16 / 9'", $overlay);
         $this->assertStringContainsString('id="audioUnlockBtn"', $overlay);
-        $this->assertStringContainsString('triggerMediaAfterTts', $overlay);
+        $this->assertStringContainsString('startTtsPlayback', $overlay);
         $this->assertStringContainsString('effectiveAudioVolume', $overlay);
     }
 

@@ -63,7 +63,9 @@ class DonationAlertDispatched implements ShouldBroadcastNow, ShouldDispatchAfter
         $amount = $requestedAmount > 0 ? $requestedAmount : (int) $d->gross_amount;
         $creator = $d->creator;
         $playDuration = null;
-        if ($mediaType === 'music') {
+        if ($d->play_duration_seconds !== null && (int) $d->play_duration_seconds > 0) {
+            $playDuration = (int) $d->play_duration_seconds;
+        } elseif ($mediaType === 'music') {
             $playDuration = max(30, min(1200, (int) ($creator->music_max_duration_seconds ?? 360)));
         } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
             $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
