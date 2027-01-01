@@ -427,6 +427,67 @@ class DonationTest extends TestCase
         ]);
     }
 
+    public function test_mediashare_allows_small_amounts_from_100_and_rejects_removed_media_types(): void
+    {
+        $this->creator->update(['mediashare_rate_per_second' => 100, 'mediashare_min_amount' => 10000]);
+
+        $gateway = Mockery::mock(PaymentGateway::class);
+        $gateway->shouldReceive('charge')
+            ->twice()
+            ->andReturn(
+                ['transaction_id' => 'tx-ms-100', 'qr_url' => 'https://api.sandbox.midtrans.com/v2/qris/tx-ms-100/qr-code', 'payment_type' => 'qris'],
+                ['transaction_id' => 'tx-ms-2000', 'qr_url' => 'https://api.sandbox.midtrans.com/v2/qris/tx-ms-2000/qr-code', 'payment_type' => 'qris'],
+            );
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        // Rp100 = 1 second accepted even if creator column still has legacy 10000
+        $res100 = $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 100,
+            'payment_method' => 'qris',
+            'media_type' => 'video_link',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'cf-turnstile-response' => $this->turnstileToken(),
+        ])->assertCreated();
+        $this->assertSame(1, Donation::where('order_id', $res100->json('order_id'))->firstOrFail()->play_duration_seconds);
+
+        // Rp2000 = 20 seconds accepted
+        $res2000 = $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Sari',
+            'amount' => 2000,
+            'payment_method' => 'qris',
+            'media_type' => 'video_link',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'cf-turnstile-response' => $this->turnstileToken(),
+        ])->assertCreated();
+        $this->assertSame(20, Donation::where('order_id', $res2000->json('order_id'))->firstOrFail()->play_duration_seconds);
+
+        // < Rp100 rejected
+        $this->postJson('/api/donations', [
+            'username' => 'demo',
+            'donor_name' => 'Budi',
+            'amount' => 50,
+            'payment_method' => 'qris',
+            'media_type' => 'video_link',
+            'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'cf-turnstile-response' => $this->turnstileToken(),
+        ])->assertUnprocessable();
+
+        // Removed media types rejected with 422
+        foreach (['audio', 'image', 'video_upload', 'link'] as $removedType) {
+            $this->postJson('/api/donations', [
+                'username' => 'demo',
+                'donor_name' => 'Budi',
+                'amount' => 10000,
+                'payment_method' => 'qris',
+                'media_type' => $removedType,
+                'cf-turnstile-response' => $this->turnstileToken(),
+            ])->assertUnprocessable();
+        }
+    }
+
     public function test_donation_sensitive_fields_are_guarded_from_mass_assignment(): void
     {
         $donation = new Donation;

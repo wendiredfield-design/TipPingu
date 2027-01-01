@@ -26,7 +26,10 @@ class StoreDonationRequest extends FormRequest
         $creator = Creator::where('username', $this->string('username')->value())->first();
         $minGlobal = (int) config('donation.min_amount_global', 100);
         $maxGlobal = (int) config('donation.max_amount_global', 1_000_000_000_000);
-        $minAmount = max($minGlobal, (int) ($creator?->min_amount ?? $minGlobal));
+        $mediaType = (string) $this->input('media_type', 'text');
+        $minAmount = in_array($mediaType, ['video_link', 'voice_note'], true)
+            ? max($minGlobal, (int) config('donation.mediashare_min_amount', 100))
+            : max($minGlobal, (int) ($creator?->min_amount ?? $minGlobal));
         $maxMediaKb = app(MediaUploadService::class)->maxKilobytes();
 
         return [
@@ -36,11 +39,10 @@ class StoreDonationRequest extends FormRequest
             'payment_method' => ['required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
             'card_token' => ['required_if:payment_method,credit_card', 'nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:'.($creator?->max_message_length ?? 200)],
-            'media_type' => ['nullable', 'in:text,video_link,music,voice_note,audio,image,video_upload,link'],
-            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music,link'],
+            'media_type' => ['nullable', 'in:text,video_link,music,voice_note'],
+            'video_url' => ['nullable', 'string', 'max:500', 'required_if:media_type,video_link,music'],
             'video_start_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
-            'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note,audio'],
-            'media_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,image,video_upload'],
+            'audio_file' => ['nullable', 'file', "max:{$maxMediaKb}", 'required_if:media_type,voice_note'],
             'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
             // CAPTCHA is validated in after() so a spent token is not consumed when other fields fail.
             'cf-turnstile-response' => ['nullable', 'string', 'max:2048'],
@@ -86,13 +88,13 @@ class StoreDonationRequest extends FormRequest
                 if ((int) $this->input('amount') < $musicPrice) {
                     $validator->errors()->add('amount', 'Minimal donasi untuk 1 request musik full durasi adalah Rp'.number_format($musicPrice, 0, ',', '.').'.');
                 }
-            } elseif (in_array($mediaType, ['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
+            } elseif (in_array($mediaType, ['video_link', 'voice_note'], true)) {
                 if (! ($creator->mediashare_enabled ?? true)) {
                     $validator->errors()->add('media_type', 'Mediashare sedang dinonaktifkan oleh kreator.');
 
                     return;
                 }
-                $minMedia = max(100, (int) ($creator->mediashare_min_amount ?? 100));
+                $minMedia = max(100, (int) config('donation.mediashare_min_amount', 100));
                 if ((int) $this->input('amount') < $minMedia) {
                     $validator->errors()->add('amount', 'Minimal donasi untuk mediashare adalah Rp'.number_format($minMedia, 0, ',', '.').'.');
                 }

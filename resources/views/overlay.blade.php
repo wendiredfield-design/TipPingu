@@ -8,12 +8,13 @@
     <title>Overlay Donasi — TipPingu</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
-        html, body { background: transparent !important; margin: 0; overflow: hidden; width: 100%; height: 100%; }
+        html, body { background: transparent !important; margin: 0; padding: 0; overflow: hidden; }
         #stage {
             position: fixed;
             inset: 0;
             display: flex;
-            padding: 24px;
+            padding: 16px;
+            background: transparent;
             pointer-events: none;
         }
         #stage[data-position="top-left"] { align-items: flex-start; justify-content: flex-start; }
@@ -26,13 +27,13 @@
         #stage[data-position="bottom-center"] { align-items: flex-end; justify-content: center; }
         #stage[data-position="bottom-right"] { align-items: flex-end; justify-content: flex-end; }
         #box {
-            width: max-content;
-            max-width: min(680px, 100%);
-            padding: 22px 28px;
-            border-radius: 18px;
-            background: linear-gradient(160deg, rgba(21, 21, 21, 0.96) 0%, rgba(8, 8, 8, 0.96) 100%);
+            width: fit-content;
+            max-width: min(640px, calc(100vw - 32px));
+            padding: 18px 22px;
+            border-radius: 16px;
+            background: linear-gradient(160deg, rgba(21, 21, 21, 0.94) 0%, rgba(8, 8, 8, 0.95) 100%);
             border: 1px solid var(--accent-color, #E32636);
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 36px -10px rgba(181, 18, 27, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
             color: #F5F5F5;
             text-align: center;
             opacity: 0;
@@ -53,10 +54,12 @@
             box-shadow: none;
         }
         #box[data-channel="music"] {
-            max-width: min(520px, 100%);
+            width: fit-content;
+            max-width: min(460px, calc(100vw - 32px));
+            padding: 14px 18px;
             border-color: rgba(16, 185, 129, 0.65);
-            background: linear-gradient(155deg, rgba(6, 26, 22, 0.96) 0%, rgba(8, 12, 14, 0.97) 100%);
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 38px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            background: linear-gradient(155deg, rgba(6, 26, 22, 0.94) 0%, rgba(8, 12, 14, 0.95) 100%);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
         }
         #box[data-channel="music"] #accentBar {
             background: linear-gradient(90deg, #10B981, #FDE047, #10B981);
@@ -172,7 +175,7 @@
         </div>
         <div id="headline"></div>
         <div id="message"></div>
-        <div id="musicCardWrap" hidden style="margin-top:8px;display:none;align-items:center;gap:14px;text-align:left;">
+        <div id="musicCardWrap" hidden style="width:fit-content;max-width:100%;margin-top:8px;display:none;align-items:center;gap:14px;text-align:left;">
             <img id="musicCardThumb" src="" alt="Cover lagu" style="width:72px;height:72px;border-radius:10px;object-fit:cover;flex-shrink:0;border:1px solid rgba(16,185,129,0.4);background:#000;">
             <div style="min-width:0;flex:1;">
                 <p id="musicCardTitle" style="margin:0;font-size:15px;font-weight:800;color:#F5F5F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Memutar Lagu...</p>

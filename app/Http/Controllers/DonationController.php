@@ -23,14 +23,17 @@ class DonationController
     public function estimate(Request $request, string $username): JsonResponse
     {
         $creator = Creator::where('username', $username)->firstOrFail();
-        $minGlobal = (int) config('donation.min_amount_global', 1000);
-        $maxGlobal = (int) config('donation.max_amount_global', 10_000_000);
-        $minAmount = max($minGlobal, (int) $creator->min_amount);
+        $minGlobal = (int) config('donation.min_amount_global', 100);
+        $maxGlobal = (int) config('donation.max_amount_global', 1_000_000_000_000);
+        $mediaType = (string) $request->query('media_type', 'video_link');
+        $minAmount = in_array($mediaType, ['video_link', 'voice_note'], true)
+            ? max($minGlobal, (int) config('donation.mediashare_min_amount', 100))
+            : max($minGlobal, (int) $creator->min_amount);
 
         $data = $request->validate([
             'amount' => ['required', 'integer', "min:{$minAmount}", "max:{$maxGlobal}"],
             'payment_method' => ['sometimes', 'required', 'string', 'in:'.implode(',', array_keys(config('donation.payment_methods', [])))],
-            'media_type' => ['sometimes', 'string', 'in:text,video_link,music,voice_note,audio,image,video_upload,link'],
+            'media_type' => ['sometimes', 'string', 'in:text,video_link,music,voice_note'],
         ]);
 
         $estimate = CreateDonation::estimateFee($creator, (int) $data['amount'], $data['payment_method'] ?? 'qris');

@@ -15,7 +15,7 @@ return new class extends Migration
                 $table->boolean('mediashare_enabled')->default(true)->after('mediashare_rate_per_second');
             }
             if (! Schema::hasColumn('creators', 'mediashare_min_amount')) {
-                $table->unsignedInteger('mediashare_min_amount')->default(10000)->after('mediashare_enabled');
+                $table->unsignedInteger('mediashare_min_amount')->default(100)->after('mediashare_enabled');
             }
             if (! Schema::hasColumn('creators', 'mediashare_max_duration_seconds')) {
                 $table->unsignedInteger('mediashare_max_duration_seconds')->default(180)->after('mediashare_min_amount');

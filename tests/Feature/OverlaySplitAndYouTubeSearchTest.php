@@ -168,6 +168,10 @@ class OverlaySplitAndYouTubeSearchTest extends TestCase
             ->assertJsonPath('items.0.duration_seconds', 213)
             ->assertJsonPath('items.0.duration_label', '3:33')
             ->assertJsonPath('items.0.url', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+
+        Http::assertSent(fn ($req): bool => str_contains($req->url(), '/youtube/v3/search')
+            && str_contains($req->url(), 'topicId=%2Fm%2F04rlf')
+            && str_contains($req->url(), 'videoCategoryId=10'));
     }
 
     public function test_video_link_service_supports_multi_platform_and_start_time(): void

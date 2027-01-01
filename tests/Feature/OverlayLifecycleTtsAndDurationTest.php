@@ -298,6 +298,19 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
                 ->push([
                     'items' => [
                         [
+                            'id' => 'spr12345678',
+                            'snippet' => [
+                                'categoryId' => '10',
+                                'title' => 'My Sprunki OC: Kebi',
+                                'channelTitle' => 'Random Creator',
+                            ],
+                            'contentDetails' => ['duration' => 'PT2M10S'],
+                        ],
+                    ],
+                ], 200)
+                ->push([
+                    'items' => [
+                        [
                             'id' => 'ok_12345678',
                             'snippet' => [
                                 'categoryId' => '10',
@@ -315,6 +328,7 @@ class OverlayLifecycleTtsAndDurationTest extends TestCase
 
         $yt = app(YouTubeSearchService::class);
         $this->assertFalse($yt->isMusicVideo('https://www.youtube.com/watch?v=blk12345678'));
+        $this->assertFalse($yt->isMusicVideo('https://www.youtube.com/watch?v=spr12345678'));
         $this->assertTrue($yt->isMusicVideo('https://www.youtube.com/watch?v=ok_12345678'));
     }
 

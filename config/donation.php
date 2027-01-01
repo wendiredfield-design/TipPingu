@@ -66,6 +66,7 @@ return [
     'allowed_payment_types' => array_values(array_unique(array_column($paymentMethods, 'payment_type'))),
     'payment_methods' => $paymentMethods,
     'min_amount_global' => (int) env('DONATION_MIN_AMOUNT', 100),
+    'mediashare_min_amount' => (int) env('MEDIASHARE_MIN_AMOUNT', 100),
     'max_amount_global' => (int) env('DONATION_MAX_AMOUNT', 1_000_000_000_000),
     'expiry_minutes' => (int) env('DONATION_EXPIRY_MINUTES', 15),
     'min_payout' => (int) env('PAYOUT_MIN_AMOUNT', 50_000),

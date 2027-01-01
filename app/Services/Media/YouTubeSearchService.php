@@ -32,6 +32,8 @@ class YouTubeSearchService
         'independent_music',
         'christian_music',
         'heavy_metal',
+        'singing',
+        'song',
     ];
 
     /** @var list<string> */
@@ -50,6 +52,14 @@ class YouTubeSearchService
         'review',
         'interview',
         'trailer',
+        'pidato',
+        'berita',
+        'news',
+        'kampanye',
+        'debat',
+        'oc',
+        'animation',
+        'sprunki',
     ];
 
     public function isConfigured(): bool
@@ -100,6 +110,7 @@ class YouTubeSearchService
                     ->get('/youtube/v3/search', [
                         'part' => 'snippet',
                         'type' => 'video',
+                        'topicId' => '/m/04rlf',
                         'videoCategoryId' => '10',
                         'videoEmbeddable' => 'true',
                         'safeSearch' => 'moderate',
@@ -299,7 +310,7 @@ class YouTubeSearchService
             }
         }
 
-        // Rule 2: Channel ends with " - Topic" or contains "VEVO"
+        // Rule 2: Channel ends with " - Topic" (case-insensitive) or contains "VEVO"
         $channelTrimmed = trim($channel);
         if (
             preg_match('/\s-\s*Topic$/i', $channelTrimmed) === 1
@@ -308,12 +319,7 @@ class YouTubeSearchService
             return ! $containsBlacklisted;
         }
 
-        // Rule 3: categoryId === '10' AND no blacklisted non-music words
-        $categoryId = (string) ($snippet['categoryId'] ?? '');
-        if ($categoryId === '10' && ! $containsBlacklisted) {
-            return true;
-        }
-
+        // Do NOT allow videos solely based on snippet.categoryId === '10'.
         return false;
     }
 

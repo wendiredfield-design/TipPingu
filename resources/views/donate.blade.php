@@ -118,7 +118,7 @@
                         </button>
                         @if ($creator->mediashare_enabled ?? true)
                             <button type="button" role="tab" data-media-tab="video_link" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                                Link / Embed
+                                MediaShare
                             </button>
                         @endif
                         @if ($creator->music_enabled ?? true)
@@ -129,15 +129,6 @@
                         @if ($creator->mediashare_enabled ?? true)
                             <button type="button" role="tab" data-media-tab="voice_note" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
                                 Voice Note
-                            </button>
-                            <button type="button" role="tab" data-media-tab="audio" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                                Audio
-                            </button>
-                            <button type="button" role="tab" data-media-tab="image" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                                Gambar / GIF
-                            </button>
-                            <button type="button" role="tab" data-media-tab="video_upload" aria-selected="false" class="media-tab sk-btn sk-btn-ghost px-2 py-2 text-xs">
-                                Upload Video
                             </button>
                         @endif
                     </div>
@@ -278,55 +269,6 @@
                         <audio id="vnPreviewAudio" controls class="sk-audio"></audio>
                     </div>
                     <p id="vnStatusMsg" class="text-[11px] text-sk-muted"></p>
-                </div>
-
-                <!-- Audio / Music Upload Panel -->
-                <div id="panelAudio" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
-                    <div>
-                        <label for="audioFileInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Unggah File Audio / Musik (MP3, WAV, OGG, M4A, AAC, FLAC, WEBM — maks {{ round((int) config('donation.media_max_kb', 10240) / 1024, 1) }} MB)</label>
-                        <input id="audioFileInput" type="file" accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm,audio/*"
-                               class="sk-input cursor-pointer text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-sk-red file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sk-text hover:file:bg-sk-red-bright">
-                    </div>
-                    <div id="audioPreviewWrap" hidden class="space-y-2 rounded-xl border border-sk-border bg-sk-card p-3">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                            <span id="audioFileMeta" class="truncate font-medium text-sk-text"></span>
-                            <button type="button" id="audioClearBtn" class="shrink-0 text-[#FF8A93] hover:underline">Hapus</button>
-                        </div>
-                        <p id="audioSizeMeta" class="text-[11px] text-sk-muted"></p>
-                        <audio id="audioPreviewPlayer" controls class="sk-audio"></audio>
-                    </div>
-                </div>
-
-                <!-- Image / GIF Upload Panel -->
-                <div id="panelImage" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
-                    <div>
-                        <label for="imageFileInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Unggah Gambar / GIF (JPG, JPEG, PNG, WebP, GIF — maks 5 MB)</label>
-                        <input id="imageFileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,image/*"
-                               class="sk-input cursor-pointer text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-sk-red file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sk-text hover:file:bg-sk-red-bright">
-                    </div>
-                    <div id="imagePreviewWrap" hidden class="space-y-2 rounded-xl border border-sk-border bg-sk-card p-3">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                            <span id="imageFileMeta" class="truncate font-medium text-sk-text"></span>
-                            <button type="button" id="imageClearBtn" class="shrink-0 text-[#FF8A93] hover:underline">Hapus</button>
-                        </div>
-                        <img id="imagePreviewEl" alt="Preview gambar" class="mx-auto max-h-60 rounded-lg object-contain">
-                    </div>
-                </div>
-
-                <!-- Video Upload Panel -->
-                <div id="panelVideoUpload" hidden class="space-y-3 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
-                    <div>
-                        <label for="videoUploadFileInput" class="mb-1.5 block text-xs font-medium text-sk-secondary">Unggah Video Singkat (MP4, WebM, MOV, OGV — maks {{ round((int) config('donation.media_max_kb', 10240) / 1024, 1) }} MB)</label>
-                        <input id="videoUploadFileInput" type="file" accept=".mp4,.webm,.mov,.ogv,video/*"
-                               class="sk-input cursor-pointer text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-sk-red file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sk-text hover:file:bg-sk-red-bright">
-                    </div>
-                    <div id="videoUploadPreviewWrap" hidden class="space-y-2 rounded-xl border border-sk-border bg-sk-card p-3">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                            <span id="videoUploadFileMeta" class="truncate font-medium text-sk-text"></span>
-                            <button type="button" id="videoUploadClearBtn" class="shrink-0 text-[#FF8A93] hover:underline">Hapus</button>
-                        </div>
-                        <video id="videoUploadPreviewEl" controls playsinline class="max-h-60 w-full rounded-lg bg-black"></video>
-                    </div>
                 </div>
 
                 <!-- Fee Summary -->
@@ -551,7 +493,7 @@
         }
 
         const mediashareRatePerSecond = @json((int) ($creator->mediashare_rate_per_second ?? 56));
-        const mediashareMinAmount = @json((int) ($creator->mediashare_min_amount ?? 10000));
+        const mediashareMinAmount = 100;
         const musicPrice = @json((int) ($creator->music_price ?? 20000));
         const mediaPricingHint = document.getElementById('mediaPricingHint');
 
@@ -601,20 +543,19 @@
                     mediaPricingHint.hidden = false;
                     mediaPricingHint.textContent = `Harga khusus Musik YouTube: Rp${musicPrice.toLocaleString('id-ID')} untuk 1 lagu penuh (tidak dipotong tarif Mediashare per detik).`;
                 }
-            } else if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(activeMediaType)) {
+            } else if (['video_link', 'voice_note'].includes(activeMediaType)) {
                 const rawSec = mediashareRatePerSecond > 0 ? Math.floor(currentAmount / mediashareRatePerSecond) : 0;
-                const effectiveMin = Math.max(100, mediashareMinAmount, mediashareRatePerSecond);
-                const belowMin = currentAmount < effectiveMin || rawSec < 1;
+                const belowMin = currentAmount < 100;
                 const durSummary = `${fmtClockDur(rawSec)} (${rawSec.toLocaleString('id-ID')} detik)`;
                 if (mediaPricingHint) {
                     mediaPricingHint.hidden = false;
                     mediaPricingHint.textContent = belowMin
-                        ? `Minimal nominal Mediashare: Rp${effectiveMin.toLocaleString('id-ID')} · Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik.`
+                        ? 'Tarif Mediashare: Rp100/detik (minimal Rp100 = 1 detik)'
                         : `Nominal Rp ${currentAmount.toLocaleString('id-ID')} = Durasi putar ${durSummary}.`;
                 }
                 if (msDurationText) {
                     msDurationText.textContent = belowMin
-                        ? `Minimal nominal Mediashare yang diperlukan: Rp${effectiveMin.toLocaleString('id-ID')}.`
+                        ? 'Tarif Mediashare: Rp100/detik (minimal Rp100 = 1 detik)'
                         : `Nominal Rp ${currentAmount.toLocaleString('id-ID')} = Durasi putar ${durSummary}`;
                 }
                 if (msDurationSub) {
@@ -647,7 +588,7 @@
                     amountInput.readOnly = false;
                     amountInput.classList.remove('opacity-80', 'cursor-not-allowed');
                 }
-                if (['video_link', 'voice_note', 'audio', 'image', 'video_upload', 'link'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
+                if (['video_link', 'voice_note'].includes(type) && Number(amountInput.value || 0) < mediashareMinAmount) {
                     amountInput.value = mediashareMinAmount;
                     updateFeePreview();
                 }
@@ -656,9 +597,9 @@
             panelVideoLink.hidden = type !== 'video_link';
             if (panelMusicSearch) panelMusicSearch.hidden = type !== 'music';
             panelVoiceNote.hidden = type !== 'voice_note';
-            panelAudio.hidden = type !== 'audio';
-            if (panelImage) panelImage.hidden = type !== 'image';
-            if (panelVideoUpload) panelVideoUpload.hidden = type !== 'video_upload';
+            if (panelAudio) panelAudio.hidden = true;
+            if (panelImage) panelImage.hidden = true;
+            if (panelVideoUpload) panelVideoUpload.hidden = true;
             updateMediaPricingHint();
             if (type === 'video_link') getVideoStartSeconds();
         }
@@ -857,9 +798,9 @@
         function clearAudioUpload() {
             selectedAudioFile = null;
             selectedAudioDuration = 0;
-            audioPreviewWrap.hidden = true;
-            audioPreviewPlayer.removeAttribute('src');
-            audioFileInput.value = '';
+            if (audioPreviewWrap) audioPreviewWrap.hidden = true;
+            if (audioPreviewPlayer) audioPreviewPlayer.removeAttribute('src');
+            if (audioFileInput) audioFileInput.value = '';
         }
 
         vnStartBtn.addEventListener('click', async () => {
@@ -941,20 +882,20 @@
             vnStatusMsg.textContent = 'File rekaman suara siap dikirim.';
         });
 
-        audioFileInput.addEventListener('change', () => {
+        audioFileInput?.addEventListener('change', () => {
             const file = audioFileInput.files?.[0];
             if (!file) { clearAudioUpload(); return; }
             selectedAudioFile = file;
             selectedAudioDuration = 0;
-            audioFileMeta.textContent = file.name;
-            audioSizeMeta.textContent = fmtSize(file.size);
+            if (audioFileMeta) audioFileMeta.textContent = file.name;
+            if (audioSizeMeta) audioSizeMeta.textContent = fmtSize(file.size);
             setAudioPreview(audioPreviewPlayer, file, (d) => {
                 selectedAudioDuration = d;
-                audioSizeMeta.textContent = `${fmtSize(file.size)} • Durasi ${fmtDur(d)}`;
+                if (audioSizeMeta) audioSizeMeta.textContent = `${fmtSize(file.size)} • Durasi ${fmtDur(d)}`;
             });
-            audioPreviewWrap.hidden = false;
+            if (audioPreviewWrap) audioPreviewWrap.hidden = false;
         });
-        audioClearBtn.addEventListener('click', clearAudioUpload);
+        audioClearBtn?.addEventListener('click', clearAudioUpload);
 
         function clearImageUpload() {
             selectedImageFile = null;
@@ -1598,6 +1539,8 @@
                 if (cardToken) fd.append('card_token', cardToken);
 
                 if (activeMediaType === 'video_link') {
+                    const amountVal = Number(amountInput.value || 0);
+                    if (amountVal < 100) throw safeDonationError('Minimal nominal MediaShare adalah Rp100 (1 detik).');
                     const vUrl = String(videoUrlInput.value || '').trim();
                     if (!vUrl) throw safeDonationError('Masukkan link video terlebih dahulu.');
                     fd.append('video_url', vUrl);
@@ -1608,20 +1551,11 @@
                     if (!mUrl) throw safeDonationError('Cari dan pilih lagu YouTube terlebih dahulu.');
                     fd.append('video_url', mUrl);
                 } else if (activeMediaType === 'voice_note') {
+                    const amountVal = Number(amountInput.value || 0);
+                    if (amountVal < 100) throw safeDonationError('Minimal nominal Voice Note adalah Rp100 (1 detik).');
                     if (!recordedFile) throw safeDonationError('Rekam atau unggah voice note terlebih dahulu.');
                     fd.append('audio_file', recordedFile, recordedFile.name);
                     if (recordedDuration > 0) fd.append('duration_seconds', String(recordedDuration));
-                } else if (activeMediaType === 'audio') {
-                    if (!selectedAudioFile) throw safeDonationError('Pilih file audio atau musik terlebih dahulu.');
-                    fd.append('audio_file', selectedAudioFile, selectedAudioFile.name);
-                    if (selectedAudioDuration > 0) fd.append('duration_seconds', String(selectedAudioDuration));
-                } else if (activeMediaType === 'image') {
-                    if (!selectedImageFile) throw safeDonationError('Pilih file gambar atau GIF terlebih dahulu.');
-                    fd.append('media_file', selectedImageFile, selectedImageFile.name);
-                } else if (activeMediaType === 'video_upload') {
-                    if (!selectedVideoFile) throw safeDonationError('Pilih file video terlebih dahulu.');
-                    fd.append('media_file', selectedVideoFile, selectedVideoFile.name);
-                    if (selectedVideoDuration > 0) fd.append('duration_seconds', String(selectedVideoDuration));
                 }
 
                 donationRequestDispatched = true;
@@ -1834,12 +1768,6 @@
         });
 
         ytSearchBtn?.addEventListener('click', runYouTubeSearch);
-        ytSearchInput?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                runYouTubeSearch();
-            }
-        });
         ytSearchInput?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();

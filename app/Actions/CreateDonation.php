@@ -97,15 +97,15 @@ class CreateDonation
             }
 
             $mediaType = (string) ($data['media_type'] ?? 'text');
-            if (! in_array($mediaType, ['text', 'video_link', 'music', 'voice_note', 'audio', 'image', 'video_upload', 'link'], true)) {
-                $mediaType = 'text';
+            if (! in_array($mediaType, ['text', 'video_link', 'music', 'voice_note'], true)) {
+                abort(422, 'Jenis dukungan media tidak didukung.');
             }
 
             $videoInfo = null;
-            $requestedStartSeconds = in_array($mediaType, ['video_link', 'link'], true)
+            $requestedStartSeconds = $mediaType === 'video_link'
                 ? max(0, min(86400, (int) ($data['video_start_seconds'] ?? 0)))
                 : 0;
-            if (in_array($mediaType, ['video_link', 'music', 'link'], true) && ! empty($data['video_url'])) {
+            if (in_array($mediaType, ['video_link', 'music'], true) && ! empty($data['video_url'])) {
                 try {
                     $videoInfo = $this->videoLinks->parse((string) $data['video_url'], $requestedStartSeconds);
                 } catch (\InvalidArgumentException $e) {
@@ -130,7 +130,7 @@ class CreateDonation
 
             /** @var MediaAsset|null $mediaAsset */
             $mediaAsset = null;
-            if ($retryDonation === null && in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile !== null) {
+            if ($retryDonation === null && $mediaType === 'voice_note' && $audioFile !== null) {
                 try {
                     $duration = isset($data['duration_seconds']) ? (int) $data['duration_seconds'] : null;
                     $mediaAsset = $this->mediaUploads->storeAudio(
@@ -144,34 +144,8 @@ class CreateDonation
                 } catch (\InvalidArgumentException $e) {
                     abort(422, $e->getMessage());
                 }
-            } elseif ($retryDonation === null && $mediaType === 'image' && $audioFile !== null) {
-                try {
-                    $mediaAsset = $this->mediaUploads->storeImage(
-                        file: $audioFile,
-                        uploadedByUserId: null,
-                        creatorId: $creator->id,
-                        ownerType: 'donation',
-                    );
-                } catch (\InvalidArgumentException $e) {
-                    abort(422, $e->getMessage());
-                }
-            } elseif ($retryDonation === null && $mediaType === 'video_upload' && $audioFile !== null) {
-                try {
-                    $duration = isset($data['duration_seconds']) ? (int) $data['duration_seconds'] : null;
-                    $mediaAsset = $this->mediaUploads->storeVideo(
-                        file: $audioFile,
-                        uploadedByUserId: null,
-                        creatorId: $creator->id,
-                        durationSeconds: $duration,
-                        ownerType: 'donation',
-                    );
-                } catch (\InvalidArgumentException $e) {
-                    abort(422, $e->getMessage());
-                }
-            } elseif ($retryDonation === null && in_array($mediaType, ['voice_note', 'audio'], true) && $audioFile === null) {
-                abort(422, 'File audio atau rekaman suara wajib dilampirkan.');
-            } elseif ($retryDonation === null && in_array($mediaType, ['image', 'video_upload'], true) && $audioFile === null) {
-                abort(422, 'File gambar atau video wajib dilampirkan.');
+            } elseif ($retryDonation === null && $mediaType === 'voice_note' && $audioFile === null) {
+                abort(422, 'File rekaman suara wajib dilampirkan.');
             }
 
             $gross = $requested;
@@ -371,7 +345,7 @@ class CreateDonation
 
         $rate = max(1, (int) ($creator->mediashare_rate_per_second ?? 56));
         $technicalCeiling = max(60, (int) config('donation.mediashare_technical_max_seconds', 3600));
-        $minAmt = max(100, (int) ($creator->mediashare_min_amount ?? 100));
+        $minAmt = max(100, (int) config('donation.mediashare_min_amount', 100));
         $rawSeconds = (int) floor(max(0, $requestedAmount) / $rate);
         $capped = min($technicalCeiling, $rawSeconds);
         $approved = max(1, $capped);
