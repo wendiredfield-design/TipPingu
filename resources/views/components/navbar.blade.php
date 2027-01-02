@@ -47,9 +47,16 @@
             @else
                 @auth
                     <div class="flex items-center gap-2.5 rounded-xl border border-sk-border bg-sk-card px-3 py-1.5">
-                        <span class="flex h-7 w-7 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">
-                            {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
-                        </span>
+                        @if (auth()->user()->profile_photo_url)
+                            <img src="{{ auth()->user()->profile_photo_url }}" alt="{{ auth()->user()->name }}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" class="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-sk-red-bright/50">
+                            <span style="display:none" class="h-7 w-7 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">
+                                {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                            </span>
+                        @else
+                            <span class="flex h-7 w-7 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]" aria-hidden="true">
+                                {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                            </span>
+                        @endif
                         <span class="hidden max-w-[140px] truncate text-sm font-medium text-sk-text sm:block">
                             {{ auth()->user()->name }}
                         </span>

@@ -72,6 +72,10 @@ class User extends Authenticatable
 
     public static function resolveAvatarUrl(string $path): string
     {
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
         $diskName = (string) config('filesystems.avatar_disk', 'public');
         if ($diskName === 's3') {
             return Storage::disk('s3')->url(ltrim($path, '/'));

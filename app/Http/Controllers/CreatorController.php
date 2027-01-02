@@ -14,6 +14,7 @@ use App\Mail\WelcomeCreatorMail;
 use App\Models\Creator;
 use App\Models\User;
 use App\Rules\TurnstileRule;
+use App\Services\Media\CloudinaryService;
 use App\Services\Payout\PayoutService;
 use App\Services\Tts\TextToSpeechService;
 use App\Services\Wallet\WalletService;
@@ -792,7 +793,7 @@ class CreatorController
         ]);
     }
 
-    public function updateAvatar(Request $request): JsonResponse
+    public function updateAvatar(Request $request, CloudinaryService $cloudinary): JsonResponse
     {
         $user = $request->user();
         $creator = $user->creator;
@@ -805,11 +806,31 @@ class CreatorController
         $disk = Storage::disk($diskName);
         $oldUserPath = $user->profile_photo_path;
         $oldCreatorPath = $creator?->avatar_path;
-        $newPath = $request->file('avatar')->store('avatars', $diskName);
-        if (! is_string($newPath) || $newPath === '' || ! $disk->exists($newPath)) {
-            return response()->json([
-                'message' => 'Gagal menyimpan file foto profil ke storage server.',
-            ], 500);
+
+        if ($cloudinary->isConfigured()) {
+            try {
+                $uploaded = $cloudinary->uploadImage(
+                    $request->file('avatar'),
+                    (string) config('cloudinary.avatar_folder', 'tippingu/avatars'),
+                );
+                $newPath = $uploaded['secure_url'];
+            } catch (\Throwable $e) {
+                Log::warning('avatar.cloudinary_upload_failed', [
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return response()->json([
+                    'message' => 'Gagal mengunggah foto profil ke Cloudinary.',
+                ], 502);
+            }
+        } else {
+            $newPath = $request->file('avatar')->store('avatars', $diskName);
+            if (! is_string($newPath) || $newPath === '' || ! $disk->exists($newPath)) {
+                return response()->json([
+                    'message' => 'Gagal menyimpan file foto profil ke storage server.',
+                ], 500);
+            }
         }
 
         DB::transaction(function () use ($user, $creator, $newPath): void {
@@ -822,7 +843,13 @@ class CreatorController
         foreach (array_unique(array_filter([$oldUserPath, $oldCreatorPath])) as $oldPath) {
             if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath) {
                 try {
-                    $disk->delete($oldPath);
+                    if (str_starts_with($oldPath, 'http://') || str_starts_with($oldPath, 'https://')) {
+                        if (str_contains($oldPath, 'res.cloudinary.com')) {
+                            $cloudinary->deleteByUrl($oldPath);
+                        }
+                    } else {
+                        $disk->delete($oldPath);
+                    }
                 } catch (\Throwable) {
                     // Ignore cleanup failure
                 }
