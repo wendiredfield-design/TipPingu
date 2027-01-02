@@ -160,18 +160,22 @@
                     </div>
                     <div class="rounded-lg border border-sk-border/80 bg-sk-card/70 p-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <p class="text-xs font-medium text-sk-secondary">Mulai putar dari menit / detik</p>
-                            <span id="videoStartPreviewBadge" class="rounded-full border border-sk-border bg-sk-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-sk-text">Mulai 00:00</span>
+                            <p class="text-xs font-medium text-sk-secondary">Mulai putar dari jam / menit / detik</p>
+                            <span id="videoStartPreviewBadge" class="rounded-full border border-sk-border bg-sk-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-sk-text">Mulai 00:00:00</span>
                         </div>
-                        <div class="mt-2 grid grid-cols-2 gap-2.5">
+                        <div class="mt-2 grid grid-cols-3 gap-2.5">
+                            <label class="text-[11px] text-sk-muted">Jam
+                                <input id="videoStartHour" type="number" inputmode="numeric" min="0" max="23" value="0" class="sk-input mt-1 text-xs font-mono">
+                            </label>
                             <label class="text-[11px] text-sk-muted">Menit
-                                <input id="videoStartMin" type="number" inputmode="numeric" min="0" max="1440" value="0" class="sk-input mt-1 text-xs font-mono">
+                                <input id="videoStartMin" type="number" inputmode="numeric" min="0" max="59" value="0" class="sk-input mt-1 text-xs font-mono">
                             </label>
                             <label class="text-[11px] text-sk-muted">Detik
                                 <input id="videoStartSec" type="number" inputmode="numeric" min="0" max="59" value="0" class="sk-input mt-1 text-xs font-mono">
                             </label>
                         </div>
                         <input id="videoStartSecondsInput" name="video_start_seconds" type="hidden" value="0">
+                        <p id="videoPlayRangeText" class="mt-2 rounded-lg border border-sk-red-bright/25 bg-sk-bg/70 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#FFB3B8]">Masukkan minimal Rp100 untuk melihat perkiraan waktu putar</p>
                         <p class="mt-1.5 text-[10px] text-sk-muted">Berlaku otomatis untuk YouTube, Vimeo, Dailymotion, Twitch, dan link video MP4/WebM langsung. Link dengan parameter <span class="font-mono">?t=</span> otomatis terisi.</p>
                     </div>
                     <div id="videoPreviewBox" hidden class="overflow-hidden rounded-xl border border-sk-border bg-sk-card">
@@ -402,10 +406,12 @@
         let selectedVideoFile = null;
         let selectedVideoDuration = 0;
         const videoUrlInput = document.getElementById('videoUrlInput');
+        const videoStartHour = document.getElementById('videoStartHour');
         const videoStartMin = document.getElementById('videoStartMin');
         const videoStartSec = document.getElementById('videoStartSec');
         const videoStartSecondsInput = document.getElementById('videoStartSecondsInput');
         const videoStartPreviewBadge = document.getElementById('videoStartPreviewBadge');
+        const videoPlayRangeText = document.getElementById('videoPlayRangeText');
         const msDurationText = document.getElementById('msDurationText');
         const msDurationSub = document.getElementById('msDurationSub');
         const videoPreviewBox = document.getElementById('videoPreviewBox');
@@ -509,21 +515,51 @@
             return parts.join(' ');
         }
 
-        function getVideoStartSeconds() {
-            const mins = Math.max(0, Math.min(1440, Math.floor(Number(videoStartMin?.value || 0))));
+        function fmtHms(totalSeconds) {
+            const total = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function updatePlayRangePreview(startSeconds = null) {
+            if (!videoPlayRangeText) return;
+            const amount = Math.max(0, Number(amountInput?.value || 0));
+            if (amount < 100) {
+                videoPlayRangeText.textContent = 'Masukkan minimal Rp100 untuk melihat perkiraan waktu putar';
+                return;
+            }
+            const hours = Math.max(0, Math.min(23, Math.floor(Number(videoStartHour?.value || 0))));
+            const mins = Math.max(0, Math.min(59, Math.floor(Number(videoStartMin?.value || 0))));
             const secs = Math.max(0, Math.min(59, Math.floor(Number(videoStartSec?.value || 0))));
-            const total = Math.min(86400, mins * 60 + secs);
+            const startSec = startSeconds !== null
+                ? Math.max(0, Math.floor(Number(startSeconds || 0)))
+                : Math.min(86400, (hours * 3600) + (mins * 60) + secs);
+            const durationSec = Math.floor(amount / 100);
+            const endSec = startSec + durationSec;
+            videoPlayRangeText.textContent = `Video akan diputar mulai ${fmtHms(startSec)} sampai ${fmtHms(endSec)}`;
+        }
+
+        function getVideoStartSeconds() {
+            const hours = Math.max(0, Math.min(23, Math.floor(Number(videoStartHour?.value || 0))));
+            const mins = Math.max(0, Math.min(59, Math.floor(Number(videoStartMin?.value || 0))));
+            const secs = Math.max(0, Math.min(59, Math.floor(Number(videoStartSec?.value || 0))));
+            const total = Math.min(86400, (hours * 3600) + (mins * 60) + secs);
             if (videoStartSecondsInput) videoStartSecondsInput.value = String(total);
-            if (videoStartPreviewBadge) videoStartPreviewBadge.textContent = `Mulai ${fmtDur(total)}`;
+            if (videoStartPreviewBadge) videoStartPreviewBadge.textContent = `Mulai ${fmtHms(total)}`;
+            updatePlayRangePreview(total);
             return total;
         }
 
         function setVideoStartSeconds(totalSeconds) {
             const safe = Math.max(0, Math.min(86400, Math.floor(Number(totalSeconds || 0))));
-            if (videoStartMin) videoStartMin.value = String(Math.floor(safe / 60));
+            if (videoStartHour) videoStartHour.value = String(Math.floor(safe / 3600));
+            if (videoStartMin) videoStartMin.value = String(Math.floor((safe % 3600) / 60));
             if (videoStartSec) videoStartSec.value = String(safe % 60);
             if (videoStartSecondsInput) videoStartSecondsInput.value = String(safe);
-            if (videoStartPreviewBadge) videoStartPreviewBadge.textContent = `Mulai ${fmtDur(safe)}`;
+            if (videoStartPreviewBadge) videoStartPreviewBadge.textContent = `Mulai ${fmtHms(safe)}`;
+            updatePlayRangePreview(safe);
             return safe;
         }
 
@@ -561,6 +597,7 @@
                 if (msDurationSub) {
                     msDurationSub.textContent = `Tarif Mediashare: Rp${mediashareRatePerSecond.toLocaleString('id-ID')}/detik (${fmtMediaDur(rawSec)}).`;
                 }
+                updatePlayRangePreview();
             } else if (mediaPricingHint) {
                 mediaPricingHint.hidden = true;
             }
@@ -940,6 +977,10 @@
         });
         videoUrlInput.addEventListener('input', () => {
             parseVideoPreview(videoUrlInput.value, true);
+        });
+        videoStartHour?.addEventListener('input', () => {
+            getVideoStartSeconds();
+            if (videoUrlInput.value.trim()) parseVideoPreview(videoUrlInput.value, false);
         });
         videoStartMin?.addEventListener('input', () => {
             getVideoStartSeconds();
