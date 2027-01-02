@@ -40,12 +40,13 @@ class CreateDonation
         if (! is_array($methodConfig)) {
             abort(422, 'Metode pembayaran tidak didukung.');
         }
-        $mdrRate = (string) ($methodConfig['fee_rate'] ?? '0');
+        $platformFeePercent = (float) config('tippingu.platform_fee_percent', 2.5);
+        $mdrRate = bcdiv((string) $platformFeePercent, '100', 6);
         if (! is_numeric($mdrRate) || bccomp($mdrRate, '0', 6) < 0 || bccomp($mdrRate, '0.5', 6) >= 0) {
-            throw new \RuntimeException("Konfigurasi biaya metode {$paymentMethod} tidak valid.");
+            throw new \RuntimeException('Konfigurasi biaya platform tidak valid.');
         }
 
-        $execute = function () use ($creator, $data, $requested, $mdrRate, $paymentMethod, $methodConfig, $idempotencyKey, $audioFile): Donation {
+        $execute = function () use ($creator, $data, $requested, $platformFeePercent, $mdrRate, $paymentMethod, $methodConfig, $idempotencyKey, $audioFile): Donation {
             $retryDonation = null;
             if ($idempotencyKey !== null) {
                 $existing = Donation::with('mediaAsset')->where('idempotency_key', $idempotencyKey)->first();
@@ -156,7 +157,7 @@ class CreateDonation
                 $gross = (int) $exact + (bccomp($exact, (string) (int) $exact, 6) > 0 ? 1 : 0);
             }
 
-            $estimatedFee = bcadd(bcmul((string) $gross, $mdrRate, 6), '0.005', 2);
+            $estimatedFee = number_format(round($gross * ($platformFeePercent / 100), 2), 2, '.', '');
             $estimatedNet = bcsub((string) $gross, $estimatedFee, 2);
 
             $words = BlockedWord::whereNull('creator_id')
@@ -285,7 +286,8 @@ class CreateDonation
     {
         $methodConfig = config("donation.payment_methods.{$paymentMethod}");
         abort_unless(is_array($methodConfig), 422, 'Metode pembayaran tidak didukung.');
-        $mdrRate = (string) ($methodConfig['fee_rate'] ?? '0');
+        $platformFeePercent = (float) config('tippingu.platform_fee_percent', 2.5);
+        $mdrRate = bcdiv((string) $platformFeePercent, '100', 6);
         $gross = $requestedAmount;
 
         if ($creator->fee_bearer->value === 'donor') {
@@ -293,7 +295,7 @@ class CreateDonation
             $gross = (int) $exact + (bccomp($exact, (string) (int) $exact, 6) > 0 ? 1 : 0);
         }
 
-        $fee = bcadd(bcmul((string) $gross, $mdrRate, 6), '0.005', 2);
+        $fee = number_format(round($gross * ($platformFeePercent / 100), 2), 2, '.', '');
         $net = bcsub((string) $gross, $fee, 2);
 
         return [
@@ -302,7 +304,7 @@ class CreateDonation
             'fee_amount' => $fee,
             'net_amount' => $net,
             'mdr_rate' => $mdrRate,
-            'fee_configured' => array_key_exists('fee_rate', $methodConfig),
+            'fee_configured' => true,
             'payment_method' => $paymentMethod,
             'fee_bearer' => $creator->fee_bearer->value,
         ];

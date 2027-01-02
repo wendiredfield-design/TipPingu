@@ -12,12 +12,12 @@
         <article class="rounded-2xl border border-sk-red-bright/45 bg-gradient-to-br from-sk-card via-sk-card to-[#280B0D] p-5">
             <p class="text-xs font-medium uppercase tracking-wider text-sk-secondary">Pendapatan Platform (Fee 2,5%)</p>
             <p id="adminStatFeeTotal" class="mt-2.5 text-2xl font-bold tracking-tight text-[#FF6B77]">Rp0</p>
-            <p class="mt-2 text-xs text-sk-muted">SUM(fee_amount) donasi lunas.</p>
+            <p class="mt-2 text-xs text-sk-muted">Total potongan fee 2,5% lunas.</p>
         </article>
         <article class="sk-card p-5">
             <p class="text-xs font-medium uppercase tracking-wider text-sk-secondary">Total Volume Donasi</p>
             <p id="adminStatVolumeTotal" class="mt-2.5 text-2xl font-bold tracking-tight text-sk-text">Rp0</p>
-            <p class="mt-2 text-xs text-sk-muted">SUM(gross_amount) donasi lunas.</p>
+            <p class="mt-2 text-xs text-sk-muted">Total donasi berhasil diterima.</p>
         </article>
         <article class="sk-card p-5">
             <p class="text-xs font-medium uppercase tracking-wider text-sk-secondary">Total Kreator</p>

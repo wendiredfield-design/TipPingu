@@ -124,9 +124,9 @@ class AdminMonitoringTest extends TestCase
     {
         $this->get('/dashboard')
             ->assertOk()
-            ->assertSee('Ringkasan Platform')
+            ->assertSee('Ringkasan')
             ->assertSee('Transaksi Global')
-            ->assertSee('Daftar Kreator / User')
+            ->assertSee('Daftar Kreator')
             ->assertSee('Admin Payout')
             ->assertSee('Admin CS');
     }

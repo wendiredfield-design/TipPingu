@@ -94,8 +94,8 @@ class DonationTest extends TestCase
             'donor_name' => 'Budi',
             'message' => 'Semangattt jangan *** ya',
             'gross_amount' => 50000,
-            'fee_amount' => 350,
-            'net_amount' => 49650,
+            'fee_amount' => 1250,
+            'net_amount' => 48750,
         ]);
         Http::assertSentCount(1);
         Http::assertSent(fn ($request): bool => $request['response'] === $turnstileToken
