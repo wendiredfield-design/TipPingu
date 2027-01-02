@@ -786,6 +786,9 @@
             </section>
         </div>
 
+        <!-- TAB: ADMIN MONITORING (OVERVIEW, TRANSACTIONS, USERS) -->
+        @include('dashboard.partials.admin-monitoring')
+
         <!-- TAB: ADMIN CS -->
         @include('dashboard.partials.admin-cs')
 

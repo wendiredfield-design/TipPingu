@@ -59,6 +59,9 @@ const TAB_TITLES = {
     support: 'Customer Service',
     profile: 'Profil Pengguna',
     settings: 'Pengaturan Akun',
+    'admin-overview': 'Ringkasan Platform',
+    'admin-transactions': 'Transaksi Global',
+    'admin-users': 'Daftar Kreator / User',
     'admin-payouts': 'Admin Payout',
     'admin-cs': 'Admin Customer Service',
 };
@@ -346,7 +349,7 @@ function switchTab(tab) {
     if (['overview', 'donations', 'wallet', 'payouts', 'overlay'].includes(tab) && !hasCreator) {
         tab = isAdmin ? 'admin-payouts' : 'support';
     }
-    if (['admin-payouts', 'admin-cs'].includes(tab) && !isAdmin) {
+    if (['admin-overview', 'admin-transactions', 'admin-users', 'admin-payouts', 'admin-cs'].includes(tab) && !isAdmin) {
         tab = hasCreator ? 'overview' : 'support';
     }
 
@@ -375,6 +378,9 @@ function switchTab(tab) {
 
     window.TipPinguUI?.closeDrawer?.();
 
+    if (tab === 'admin-overview') loadAdminOverview();
+    if (tab === 'admin-transactions') loadAdminTransactions(adminTxPage);
+    if (tab === 'admin-users') loadAdminUsers(adminUsersPage);
     if (tab === 'admin-payouts') loadAdminPayouts(adminPayoutPage);
     if (tab === 'admin-cs') loadAdminCsTickets();
     if (tab === 'support') loadCsTickets();
@@ -2161,6 +2167,235 @@ document.getElementById('changePasswordForm').onsubmit = async (e) => {
         if (btn) { btn.disabled = false; btn.textContent = origText; }
     }
 };
+
+let adminTxPage = 1;
+let adminUsersPage = 1;
+
+function makeAdminCell(text, className = 'px-4 py-3 text-xs text-sk-secondary') {
+    const td = document.createElement('td');
+    td.className = className;
+    td.textContent = text;
+    return td;
+}
+
+function renderAdminDonationRow(d, includeOrderId = false) {
+    const tr = document.createElement('tr');
+    tr.className = 'align-middle transition hover:bg-sk-elevated/40';
+    tr.append(makeAdminCell(fmtDateTime(d.created_at), 'whitespace-nowrap px-4 py-3 text-xs text-sk-secondary'));
+    if (includeOrderId) {
+        tr.append(makeAdminCell(d.order_id || '-', 'whitespace-nowrap px-4 py-3 font-mono text-[11px] text-sk-muted'));
+    }
+    tr.append(
+        makeAdminCell(d.creator_name || '-', 'px-4 py-3 text-xs font-medium text-sk-text'),
+        makeAdminCell(d.donor_name || '-', 'px-4 py-3 text-xs text-sk-secondary'),
+        makeAdminCell(fmtRp(d.gross_amount), 'whitespace-nowrap px-4 py-3 text-right text-xs font-semibold text-sk-text'),
+        makeAdminCell(fmtRp(d.fee_amount), 'whitespace-nowrap px-4 py-3 text-right text-xs text-[#FF8A93]'),
+        makeAdminCell(fmtRp(d.net_amount), 'whitespace-nowrap px-4 py-3 text-right text-xs text-emerald-400'),
+    );
+    const tdStatus = document.createElement('td');
+    tdStatus.className = 'px-4 py-3';
+    const pill = document.createElement('span');
+    pill.className = statusBadgeClass(d.status);
+    pill.textContent = statusLabel(d.status);
+    tdStatus.append(pill);
+    tr.append(tdStatus);
+    return tr;
+}
+
+async function loadAdminOverview() {
+    if (!isAdmin) return;
+    const loading = document.getElementById('adminOverviewLoading');
+    const errorEl = document.getElementById('adminOverviewError');
+    const rowsEl = document.getElementById('adminRecentDonationsRows');
+    if (loading) loading.hidden = false;
+    if (errorEl) errorEl.hidden = true;
+    try {
+        const d = await api('admin/overview');
+        const s = d.summary || {};
+        document.getElementById('adminStatFeeTotal').textContent = fmtRp(s.fee_total);
+        document.getElementById('adminStatVolumeTotal').textContent = fmtRp(s.volume_total);
+        document.getElementById('adminStatCreatorsTotal').textContent = String(s.creators_total ?? 0);
+        document.getElementById('adminStatUsersSub').textContent = `${s.users_total ?? 0} total akun terdaftar.`;
+        document.getElementById('adminStatPaidCount').textContent = String(s.paid_count ?? 0);
+        const recent = Array.isArray(d.recent_donations) ? d.recent_donations : [];
+        if (rowsEl) {
+            rowsEl.replaceChildren(...(recent.length
+                ? recent.map((item) => renderAdminDonationRow(item, false))
+                : [(() => {
+                    const tr = document.createElement('tr');
+                    const td = document.createElement('td');
+                    td.colSpan = 7;
+                    td.className = 'px-4 py-6 text-center text-xs text-sk-muted';
+                    td.textContent = 'Belum ada transaksi donasi.';
+                    tr.append(td);
+                    return tr;
+                })()]));
+        }
+    } catch (err) {
+        if (errorEl) {
+            errorEl.textContent = err.message || 'Gagal memuat ringkasan platform.';
+            errorEl.hidden = false;
+        }
+    } finally {
+        if (loading) loading.hidden = true;
+    }
+}
+
+async function loadAdminTransactions(page = 1) {
+    if (!isAdmin) return;
+    const loading = document.getElementById('adminTxLoading');
+    const errorEl = document.getElementById('adminTxError');
+    const emptyEl = document.getElementById('adminTxEmpty');
+    const tableEl = document.getElementById('adminTxTable');
+    const rowsEl = document.getElementById('adminTxRows');
+    const pagEl = document.getElementById('adminTxPagination');
+    if (loading) loading.hidden = false;
+    if (errorEl) errorEl.hidden = true;
+    if (emptyEl) emptyEl.hidden = true;
+    try {
+        const params = new URLSearchParams({ page: String(Math.max(1, Number(page) || 1)) });
+        const status = document.getElementById('adminTxStatusFilter')?.value || '';
+        const q = String(document.getElementById('adminTxSearchInput')?.value || '').trim();
+        if (status) params.set('status', status);
+        if (q) params.set('q', q);
+        const data = await api(`admin/transactions?${params.toString()}`);
+        const rows = Array.isArray(data.data) ? data.data : [];
+        adminTxPage = Number(data.current_page || 1);
+        if (!rows.length) {
+            rowsEl?.replaceChildren();
+            if (tableEl) tableEl.hidden = true;
+            if (pagEl) pagEl.hidden = true;
+            if (emptyEl) emptyEl.hidden = false;
+            return;
+        }
+        if (tableEl) tableEl.hidden = false;
+        if (pagEl) pagEl.hidden = false;
+        rowsEl?.replaceChildren(...rows.map((item) => renderAdminDonationRow(item, true)));
+        renderPaginator('adminTx', data, loadAdminTransactions, false);
+    } catch (err) {
+        if (errorEl) {
+            errorEl.textContent = err.message || 'Gagal memuat transaksi global.';
+            errorEl.hidden = false;
+        }
+    } finally {
+        if (loading) loading.hidden = true;
+    }
+}
+
+async function loadAdminUsers(page = 1) {
+    if (!isAdmin) return;
+    const loading = document.getElementById('adminUsersLoading');
+    const errorEl = document.getElementById('adminUsersError');
+    const emptyEl = document.getElementById('adminUsersEmpty');
+    const tableEl = document.getElementById('adminUsersTable');
+    const rowsEl = document.getElementById('adminUsersRows');
+    const pagEl = document.getElementById('adminUsersPagination');
+    if (loading) loading.hidden = false;
+    if (errorEl) errorEl.hidden = true;
+    if (emptyEl) emptyEl.hidden = true;
+    try {
+        const params = new URLSearchParams({ page: String(Math.max(1, Number(page) || 1)) });
+        const q = String(document.getElementById('adminUsersSearchInput')?.value || '').trim();
+        if (q) params.set('q', q);
+        const data = await api(`admin/users?${params.toString()}`);
+        const rows = Array.isArray(data.data) ? data.data : [];
+        adminUsersPage = Number(data.current_page || 1);
+        if (!rows.length) {
+            rowsEl?.replaceChildren();
+            if (tableEl) tableEl.hidden = true;
+            if (pagEl) pagEl.hidden = true;
+            if (emptyEl) emptyEl.hidden = false;
+            return;
+        }
+        if (tableEl) tableEl.hidden = false;
+        if (pagEl) pagEl.hidden = false;
+        rowsEl?.replaceChildren(...rows.map((u) => {
+            const tr = document.createElement('tr');
+            tr.className = 'align-middle transition hover:bg-sk-elevated/40';
+
+            const tdUser = document.createElement('td');
+            tdUser.className = 'px-4 py-3';
+            const wrap = document.createElement('div');
+            wrap.className = 'flex items-center gap-2.5';
+            if (u.avatar_url) {
+                const img = document.createElement('img');
+                img.src = u.avatar_url;
+                img.alt = u.name || '';
+                img.className = 'h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-sk-red-bright/40';
+                wrap.append(img);
+            } else {
+                const avatar = document.createElement('span');
+                avatar.className = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sk-red-bright/40 bg-sk-red/20 text-xs font-bold text-[#FF8A93]';
+                avatar.textContent = String(u.name || '?').charAt(0).toUpperCase();
+                wrap.append(avatar);
+            }
+            const nameWrap = document.createElement('div');
+            const nameEl = document.createElement('p');
+            nameEl.className = 'text-xs font-semibold text-sk-text';
+            nameEl.textContent = u.name || '-';
+            nameWrap.append(nameEl);
+            if (u.display_name && u.display_name !== u.name) {
+                const sub = document.createElement('p');
+                sub.className = 'text-[11px] text-sk-muted';
+                sub.textContent = u.display_name;
+                nameWrap.append(sub);
+            }
+            wrap.append(nameWrap);
+            tdUser.append(wrap);
+
+            const tdEmail = makeAdminCell(u.email || '-', 'px-4 py-3 text-xs text-sk-secondary');
+            const tdLink = document.createElement('td');
+            tdLink.className = 'px-4 py-3 text-xs';
+            if (u.donate_url && u.username) {
+                const a = document.createElement('a');
+                a.href = u.donate_url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.className = 'font-mono text-[#FF8A93] hover:underline';
+                a.textContent = `/u/${u.username}`;
+                tdLink.append(a);
+            } else {
+                tdLink.textContent = '-';
+                tdLink.classList.add('text-sk-muted');
+            }
+            const tdCount = makeAdminCell(String(u.paid_donations_count ?? 0), 'px-4 py-3 text-right text-xs font-semibold text-sk-text');
+            const tdBal = makeAdminCell(fmtRp(u.wallet_balance), 'whitespace-nowrap px-4 py-3 text-right text-xs font-semibold text-emerald-400');
+            const tdStatus = document.createElement('td');
+            tdStatus.className = 'px-4 py-3';
+            const roleBadge = document.createElement('span');
+            roleBadge.className = 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ' + (
+                u.is_admin
+                    ? 'border-sk-red-bright/50 bg-sk-red/20 text-[#FF8A93]'
+                    : (u.has_creator ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300' : 'border-sk-border bg-sk-elevated text-sk-secondary')
+            );
+            roleBadge.textContent = u.is_admin ? 'Admin' : (u.has_creator ? 'Kreator Aktif' : 'User');
+            tdStatus.append(roleBadge);
+
+            tr.append(tdUser, tdEmail, tdLink, tdCount, tdBal, tdStatus);
+            return tr;
+        }));
+        renderPaginator('adminUsers', data, loadAdminUsers, false);
+    } catch (err) {
+        if (errorEl) {
+            errorEl.textContent = err.message || 'Gagal memuat daftar kreator & user.';
+            errorEl.hidden = false;
+        }
+    } finally {
+        if (loading) loading.hidden = true;
+    }
+}
+
+document.getElementById('adminOverviewRefreshBtn')?.addEventListener('click', loadAdminOverview);
+document.getElementById('adminTxApplyBtn')?.addEventListener('click', () => loadAdminTransactions(1));
+document.getElementById('adminTxRefreshBtn')?.addEventListener('click', () => loadAdminTransactions(adminTxPage));
+document.getElementById('adminTxSearchInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); loadAdminTransactions(1); }
+});
+document.getElementById('adminUsersSearchBtn')?.addEventListener('click', () => loadAdminUsers(1));
+document.getElementById('adminUsersRefreshBtn')?.addEventListener('click', () => loadAdminUsers(adminUsersPage));
+document.getElementById('adminUsersSearchInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); loadAdminUsers(1); }
+});
 
 if (token) {
     enterDashboard().catch(() => clearSession());

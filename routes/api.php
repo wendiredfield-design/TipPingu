@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AdminPayoutController;
 use App\Http\Controllers\CreatorController;
 use App\Http\Controllers\DonationController;
@@ -9,6 +10,7 @@ use App\Http\Controllers\OverlayController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\SupportController;
 use App\Http\Controllers\YouTubeSearchController;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
@@ -104,6 +106,13 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
         Route::post('tickets', 'store')->middleware('throttle:10,1,cs_ticket_create');
         Route::get('tickets/{id}', 'show')->whereNumber('id');
         Route::post('tickets/{id}/messages', 'reply')->whereNumber('id')->middleware('throttle:20,1,cs_ticket_reply');
+    });
+
+    // Admin platform monitoring endpoints
+    Route::prefix('admin')->middleware(EnsureUserIsAdmin::class)->controller(AdminDashboardController::class)->group(function (): void {
+        Route::get('overview', 'overview');
+        Route::get('transactions', 'transactions');
+        Route::get('users', 'users');
     });
 
     // Admin Customer Service endpoints
