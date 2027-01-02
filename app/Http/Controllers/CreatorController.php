@@ -807,7 +807,17 @@ class CreatorController
         $oldUserPath = $user->profile_photo_path;
         $oldCreatorPath = $creator?->avatar_path;
 
-        if ($cloudinary->isConfigured()) {
+        if ($cloudinary->hasAnyConfig()) {
+            if (! $cloudinary->isConfigured()) {
+                Log::error('avatar.cloudinary_incomplete_config', [
+                    'user_id' => $user->id,
+                ]);
+
+                return response()->json([
+                    'message' => 'Konfigurasi Cloudinary tidak valid atau belum lengkap. Periksa CLOUDINARY_URL di environment server.',
+                ], 502);
+            }
+
             try {
                 $uploaded = $cloudinary->uploadImage(
                     $request->file('avatar'),
@@ -815,13 +825,13 @@ class CreatorController
                 );
                 $newPath = $uploaded['secure_url'];
             } catch (\Throwable $e) {
-                Log::warning('avatar.cloudinary_upload_failed', [
+                Log::error('avatar.cloudinary_upload_failed', [
                     'user_id' => $user->id,
                     'error' => $e->getMessage(),
                 ]);
 
                 return response()->json([
-                    'message' => 'Gagal mengunggah foto profil ke Cloudinary.',
+                    'message' => 'Gagal mengunggah foto profil ke Cloudinary. Pastikan kredensial Cloudinary valid.',
                 ], 502);
             }
         } else {

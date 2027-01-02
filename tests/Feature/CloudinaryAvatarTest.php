@@ -103,4 +103,25 @@ class CloudinaryAvatarTest extends TestCase
         $this->assertStringStartsWith('/storage/avatars/', $avatarUrl);
         Storage::disk('public')->assertExists($this->user->fresh()->profile_photo_path);
     }
+
+    public function test_malformed_cloudinary_url_returns_502_instead_of_silent_local_fallback(): void
+    {
+        config([
+            'cloudinary.url' => 'not-a-valid-cloudinary-url',
+            'cloudinary.cloud_name' => null,
+            'cloudinary.api_key' => null,
+            'cloudinary.api_secret' => null,
+            'cloudinary.upload_preset' => null,
+        ]);
+        Storage::fake('public');
+
+        Sanctum::actingAs($this->user, ['creator:read']);
+        $file = UploadedFile::fake()->image('avatar.png', 150, 150);
+
+        $this->post('/api/profile/photo', ['avatar' => $file], ['Accept' => 'application/json'])
+            ->assertStatus(502);
+
+        $this->assertNull($this->user->fresh()->profile_photo_path);
+        $this->assertEmpty(Storage::disk('public')->allFiles());
+    }
 }

@@ -10,6 +10,14 @@ use Illuminate\Support\Facades\Log;
 
 class CloudinaryService
 {
+    public function hasAnyConfig(): bool
+    {
+        return trim((string) config('cloudinary.url', '')) !== ''
+            || trim((string) config('cloudinary.cloud_name', '')) !== ''
+            || trim((string) config('cloudinary.api_key', '')) !== ''
+            || trim((string) config('cloudinary.api_secret', '')) !== '';
+    }
+
     public function isConfigured(): bool
     {
         $creds = $this->credentials();
@@ -61,13 +69,25 @@ class CloudinaryService
             throw new \RuntimeException('Tidak dapat membaca file gambar yang diunggah.');
         }
 
-        $response = Http::connectTimeout(5)
-            ->timeout(20)
-            ->attach('file', $contents, $file->getClientOriginalName() ?: 'avatar.png')
-            ->post($endpoint, $payload);
+        try {
+            $response = Http::connectTimeout(5)
+                ->timeout(20)
+                ->attach('file', $contents, $file->getClientOriginalName() ?: 'avatar.png')
+                ->post($endpoint, $payload);
+        } catch (\Throwable $e) {
+            Log::error('cloudinary.upload_exception', [
+                'cloud_name' => $creds['cloud_name'],
+                'folder' => $payload['folder'],
+                'error' => $e->getMessage(),
+            ]);
+
+            throw new \RuntimeException('Koneksi ke Cloudinary gagal: '.$e->getMessage(), previous: $e);
+        }
 
         if (! $response->successful()) {
-            Log::warning('cloudinary.upload_failed', [
+            Log::error('cloudinary.upload_failed', [
+                'cloud_name' => $creds['cloud_name'],
+                'folder' => $payload['folder'],
                 'status' => $response->status(),
                 'error' => (string) $response->json('error.message', ''),
             ]);
@@ -78,6 +98,11 @@ class CloudinaryService
         $secureUrl = (string) $response->json('secure_url', '');
         $publicId = (string) $response->json('public_id', '');
         if ($secureUrl === '' || ! str_starts_with($secureUrl, 'https://')) {
+            Log::error('cloudinary.invalid_response', [
+                'cloud_name' => $creds['cloud_name'],
+                'has_secure_url' => $secureUrl !== '',
+            ]);
+
             throw new \RuntimeException('Cloudinary tidak mengembalikan secure_url yang valid.');
         }
 
@@ -151,19 +176,43 @@ class CloudinaryService
         $apiSecret = trim((string) config('cloudinary.api_secret', ''));
         $uploadPreset = trim((string) config('cloudinary.upload_preset', ''));
 
-        $url = trim((string) config('cloudinary.url', ''));
-        if ($url !== '' && str_starts_with($url, 'cloudinary://')) {
-            $parts = parse_url($url);
-            if (is_array($parts)) {
-                if ($cloudName === '' && isset($parts['host'])) {
-                    $cloudName = trim((string) $parts['host']);
+        $url = trim((string) config('cloudinary.url', ''), " \t\n\r\0\x0B\"'");
+        if ($url !== '') {
+            if (str_starts_with($url, 'CLOUDINARY_URL=')) {
+                $url = trim(substr($url, strlen('CLOUDINARY_URL=')), " \t\n\r\0\x0B\"'");
+            }
+
+            if (str_starts_with($url, 'cloudinary://')) {
+                $parts = parse_url($url);
+                if (is_array($parts) && isset($parts['host'])) {
+                    if ($cloudName === '') {
+                        $cloudName = trim((string) $parts['host']);
+                    }
+                    if ($apiKey === '' && isset($parts['user'])) {
+                        $apiKey = trim((string) rawurldecode((string) $parts['user']));
+                    }
+                    if ($apiSecret === '' && isset($parts['pass'])) {
+                        $apiSecret = trim((string) rawurldecode((string) $parts['pass']));
+                    }
+                } elseif (preg_match('#^cloudinary://([^:@]+):([^@]+)@([^/?\#]+)#i', $url, $m) === 1) {
+                    if ($apiKey === '') {
+                        $apiKey = trim(rawurldecode($m[1]));
+                    }
+                    if ($apiSecret === '') {
+                        $apiSecret = trim(rawurldecode($m[2]));
+                    }
+                    if ($cloudName === '') {
+                        $cloudName = trim($m[3]);
+                    }
+                } else {
+                    Log::error('cloudinary.invalid_url_format', [
+                        'hint' => 'Expected format: cloudinary://API_KEY:API_SECRET@CLOUD_NAME',
+                    ]);
                 }
-                if ($apiKey === '' && isset($parts['user'])) {
-                    $apiKey = trim((string) rawurldecode((string) $parts['user']));
-                }
-                if ($apiSecret === '' && isset($parts['pass'])) {
-                    $apiSecret = trim((string) rawurldecode((string) $parts['pass']));
-                }
+            } else {
+                Log::warning('cloudinary.invalid_url_scheme', [
+                    'hint' => 'CLOUDINARY_URL must start with cloudinary://',
+                ]);
             }
         }
 
