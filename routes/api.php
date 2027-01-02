@@ -55,6 +55,7 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
     Route::prefix('creator')->controller(CreatorController::class)->group(function (): void {
         Route::get('me', 'me')->middleware(CheckAbilities::class.':creator:read');
         Route::get('donations', 'donations')->middleware(CheckAbilities::class.':creator:read');
+        Route::get('analytics', 'analytics')->middleware(CheckAbilities::class.':creator:read');
         Route::get('wallet', 'wallet')->middleware(CheckAbilities::class.':creator:read');
         Route::patch('profile', 'updateProfile')->middleware(CheckAbilities::class.':creator:read');
         Route::post('profile/avatar', 'updateAvatar')->middleware([CheckAbilities::class.':creator:read', 'throttle:10,1,avatar_upload']);
@@ -112,6 +113,8 @@ Route::middleware(['auth:sanctum', 'throttle:60,1,creator_api'])->group(function
     Route::prefix('admin')->middleware(EnsureUserIsAdmin::class)->controller(AdminDashboardController::class)->group(function (): void {
         Route::get('overview', 'overview');
         Route::get('transactions', 'transactions');
+        Route::get('transactions/export', 'exportTransactions');
+        Route::get('payouts/export', 'exportPayouts');
         Route::get('users', 'users');
     });
 

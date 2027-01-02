@@ -229,6 +229,66 @@ class CreatorController
         ])->header('Cache-Control', 'no-store, private');
     }
 
+    public function analytics(Request $request): JsonResponse
+    {
+        $creator = $this->requireCreator($request);
+        $days = (int) $request->query('days', 7);
+        $days = $days === 30 ? 30 : 7;
+
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+        $end = Carbon::now($tz)->endOfDay();
+        $start = Carbon::now($tz)->subDays($days - 1)->startOfDay();
+
+        $paid = $creator->donations()
+            ->where('status', 'paid')
+            ->where(function ($q) use ($start, $end): void {
+                $q->whereBetween('paid_at', [$start, $end])
+                    ->orWhere(function ($legacy) use ($start, $end): void {
+                        $legacy->whereNull('paid_at')->whereBetween('created_at', [$start, $end]);
+                    });
+            })
+            ->get(['net_amount', 'paid_at', 'created_at']);
+
+        $grouped = [];
+        foreach ($paid as $donation) {
+            $ts = $donation->paid_at ?? $donation->created_at;
+            if (! $ts) {
+                continue;
+            }
+            $key = $ts->copy()->setTimezone($tz)->format('Y-m-d');
+            if (! isset($grouped[$key])) {
+                $grouped[$key] = ['net' => '0.00', 'count' => 0];
+            }
+            $grouped[$key]['net'] = bcadd($grouped[$key]['net'], (string) $donation->net_amount, 2);
+            $grouped[$key]['count']++;
+        }
+
+        $series = [];
+        $totalNet = '0.00';
+        $totalCount = 0;
+        for ($i = 0; $i < $days; $i++) {
+            $day = $start->copy()->addDays($i);
+            $key = $day->format('Y-m-d');
+            $net = $grouped[$key]['net'] ?? '0.00';
+            $count = $grouped[$key]['count'] ?? 0;
+            $totalNet = bcadd($totalNet, $net, 2);
+            $totalCount += $count;
+            $series[] = [
+                'date' => $key,
+                'label' => $day->format('d/m'),
+                'net_amount' => (float) $net,
+                'count' => $count,
+            ];
+        }
+
+        return response()->json([
+            'days' => $days,
+            'total_net' => $totalNet,
+            'total_count' => $totalCount,
+            'series' => $series,
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
     public function payouts(Request $request): JsonResponse
     {
         $creator = $this->requireCreator($request);

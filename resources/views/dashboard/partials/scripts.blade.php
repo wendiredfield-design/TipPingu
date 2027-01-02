@@ -583,7 +583,10 @@ async function loadMe() {
     payoutFee = Number(data.payout_admin_fee || 2500);
     document.getElementById('donateUrl').value = creatorInfo.donate_url;
     document.getElementById('overviewDonateUrl').textContent = creatorInfo.donate_url;
+    const overviewOpenBtn = document.getElementById('overviewOpenDonateBtn');
+    if (overviewOpenBtn) overviewOpenBtn.href = creatorInfo.donate_url;
     document.getElementById('overlayUrl').value = creatorInfo.overlay_url;
+    loadCreatorAnalytics(currentAnalyticsDays);
     document.getElementById('statBalance').textContent = fmtRp(data.balance);
     document.getElementById('walletBalanceSummary').textContent = fmtRp(data.balance);
     document.getElementById('payoutAvailableBalance').textContent = `Saldo wallet tersedia: ${fmtRp(data.balance)}. Liability tidak termasuk saldo payout.`;
@@ -2395,6 +2398,166 @@ document.getElementById('adminUsersSearchBtn')?.addEventListener('click', () => 
 document.getElementById('adminUsersRefreshBtn')?.addEventListener('click', () => loadAdminUsers(adminUsersPage));
 document.getElementById('adminUsersSearchInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); loadAdminUsers(1); }
+});
+
+// Creator Revenue Analytics Chart (7 / 30 days)
+let currentAnalyticsDays = 7;
+function renderAnalyticsChart(series) {
+    const svg = document.getElementById('analyticsChartSvg');
+    const tip = document.getElementById('analyticsChartTooltip');
+    if (!svg) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    svg.replaceChildren();
+    const items = Array.isArray(series) ? series : [];
+    if (!items.length) return;
+
+    const w = 640;
+    const h = 200;
+    const padL = 12;
+    const padR = 12;
+    const padT = 16;
+    const padB = 28;
+    const innerW = w - padL - padR;
+    const innerH = h - padT - padB;
+    const maxVal = Math.max(1000, ...items.map((x) => Number(x.net_amount || 0)));
+
+    // Grid lines
+    for (let i = 0; i <= 3; i++) {
+        const gy = padT + (innerH / 3) * i;
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', String(padL));
+        line.setAttribute('x2', String(w - padR));
+        line.setAttribute('y1', String(gy));
+        line.setAttribute('y2', String(gy));
+        line.setAttribute('stroke', 'rgba(255,255,255,0.08)');
+        line.setAttribute('stroke-dasharray', '3 3');
+        svg.appendChild(line);
+    }
+
+    const step = innerW / items.length;
+    const barW = Math.max(4, Math.min(28, step * 0.62));
+    const labelEvery = items.length > 10 ? Math.ceil(items.length / 7) : 1;
+
+    items.forEach((pt, idx) => {
+        const val = Math.max(0, Number(pt.net_amount || 0));
+        const bh = val > 0 ? Math.max(4, (val / maxVal) * innerH) : 2;
+        const x = padL + idx * step + (step - barW) / 2;
+        const y = padT + innerH - bh;
+
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', x.toFixed(1));
+        rect.setAttribute('y', y.toFixed(1));
+        rect.setAttribute('width', barW.toFixed(1));
+        rect.setAttribute('height', bh.toFixed(1));
+        rect.setAttribute('rx', '4');
+        rect.setAttribute('fill', val > 0 ? '#E32636' : 'rgba(255,255,255,0.12)');
+        rect.style.cursor = 'pointer';
+        rect.addEventListener('mouseenter', (ev) => {
+            rect.setAttribute('fill', val > 0 ? '#FF6B77' : 'rgba(255,255,255,0.28)');
+            if (!tip) return;
+            document.getElementById('analyticsTipDate').textContent = pt.date || pt.label;
+            document.getElementById('analyticsTipValue').textContent = fmtRp(val);
+            document.getElementById('analyticsTipCount').textContent = `${Number(pt.count || 0)} donasi berhasil`;
+            tip.hidden = false;
+            const boxRect = svg.parentElement.getBoundingClientRect();
+            const leftPct = Math.min(72, Math.max(2, ((ev.clientX - boxRect.left) / Math.max(1, boxRect.width)) * 100));
+            tip.style.left = `${leftPct}%`;
+            tip.style.top = '10px';
+        });
+        rect.addEventListener('mouseleave', () => {
+            rect.setAttribute('fill', val > 0 ? '#E32636' : 'rgba(255,255,255,0.12)');
+            if (tip) tip.hidden = true;
+        });
+        svg.appendChild(rect);
+
+        if (idx % labelEvery === 0 || idx === items.length - 1) {
+            const txt = document.createElementNS(ns, 'text');
+            txt.setAttribute('x', (x + barW / 2).toFixed(1));
+            txt.setAttribute('y', String(h - 8));
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('fill', '#9CA3AF');
+            txt.setAttribute('font-size', '10');
+            txt.textContent = pt.label || '';
+            svg.appendChild(txt);
+        }
+    });
+}
+
+async function loadCreatorAnalytics(days = 7) {
+    if (!hasCreator) return;
+    currentAnalyticsDays = days === 30 ? 30 : 7;
+    document.querySelectorAll('.analytics-range-btn').forEach((btn) => {
+        const active = Number(btn.dataset.analyticsDays) === currentAnalyticsDays;
+        btn.className = 'analytics-range-btn sk-btn px-3 py-1 text-xs ' + (active ? 'sk-btn-primary' : 'sk-btn-ghost');
+    });
+    const loading = document.getElementById('analyticsChartLoading');
+    const svg = document.getElementById('analyticsChartSvg');
+    const sumText = document.getElementById('analyticsSummaryText');
+    if (loading) loading.hidden = false;
+    if (svg) svg.style.opacity = '0.35';
+    try {
+        const data = await api(`creator/analytics?days=${currentAnalyticsDays}`);
+        if (sumText) {
+            sumText.textContent = `${currentAnalyticsDays} hari terakhir · Total bersih ${fmtRp(data.total_net)} (${Number(data.total_count || 0)} donasi).`;
+        }
+        renderAnalyticsChart(data.series || []);
+    } catch (_) {
+        if (sumText) sumText.textContent = 'Gagal memuat grafik pendapatan.';
+    } finally {
+        if (loading) loading.hidden = true;
+        if (svg) svg.style.opacity = '1';
+    }
+}
+
+document.querySelectorAll('.analytics-range-btn').forEach((btn) => {
+    btn.addEventListener('click', () => loadCreatorAnalytics(Number(btn.dataset.analyticsDays)));
+});
+
+document.getElementById('overviewCopyDonateBtn')?.addEventListener('click', async () => {
+    const val = document.getElementById('overviewDonateUrl')?.textContent?.trim() || '';
+    if (!val || val === '-') return;
+    try {
+        await navigator.clipboard.writeText(val);
+        notify('Tersalin', 'success');
+    } catch (_) {
+        notify('Gagal menyalin otomatis.', 'warning');
+    }
+});
+
+async function downloadAdminCsv(path, filename) {
+    try {
+        const res = await fetch(`${API_BASE}/${path}`, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error('Gagal mengunduh CSV.');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        notify(`File ${filename} berhasil diunduh.`, 'success');
+    } catch (err) {
+        notify(err.message || 'Export CSV gagal.', 'error');
+    }
+}
+
+document.getElementById('adminTxExportBtn')?.addEventListener('click', () => {
+    const params = new URLSearchParams();
+    const status = document.getElementById('adminTxStatusFilter')?.value || '';
+    const q = String(document.getElementById('adminTxSearchInput')?.value || '').trim();
+    if (status) params.set('status', status);
+    if (q) params.set('q', q);
+    const qs = params.toString();
+    downloadAdminCsv(`admin/transactions/export${qs ? '?' + qs : ''}`, 'transaksi-global.csv');
+});
+
+document.getElementById('adminPayoutExportBtn')?.addEventListener('click', () => {
+    const status = document.getElementById('adminPayoutStatus')?.value || '';
+    downloadAdminCsv(`admin/payouts/export${status ? '?status=' + encodeURIComponent(status) : ''}`, 'admin-payouts.csv');
 });
 
 if (token) {

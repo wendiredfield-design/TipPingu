@@ -128,6 +128,54 @@ class AdminMonitoringTest extends TestCase
             ->assertSee('Transaksi Global')
             ->assertSee('Daftar Kreator')
             ->assertSee('Admin Payout')
-            ->assertSee('Admin CS');
+            ->assertSee('Admin CS')
+            ->assertSee('analyticsChartSvg', false)
+            ->assertSee('overviewCopyDonateBtn', false)
+            ->assertSee('overviewOpenDonateBtn', false)
+            ->assertSee('Status Koneksi')
+            ->assertSee('Jumlah donasi berhasil.')
+            ->assertSee('Payout sedang diproses.')
+            ->assertSee('Export CSV')
+            ->assertDontSee('Analytics Belum Tersedia');
+    }
+
+    public function test_creator_analytics_returns_zero_filled_series_for_7_and_30_days(): void
+    {
+        Sanctum::actingAs($this->regularUser, ['creator:read']);
+
+        $res7 = $this->getJson('/api/creator/analytics?days=7')
+            ->assertOk()
+            ->assertJsonPath('days', 7)
+            ->assertJsonPath('total_net', '97500.00')
+            ->assertJsonPath('total_count', 1)
+            ->assertJsonCount(7, 'series');
+
+        $this->assertSame(0, $res7->json('series.0.count'));
+
+        $this->getJson('/api/creator/analytics?days=30')
+            ->assertOk()
+            ->assertJsonPath('days', 30)
+            ->assertJsonPath('total_net', '97500.00')
+            ->assertJsonCount(30, 'series');
+    }
+
+    public function test_admin_csv_export_endpoints_enforce_admin_and_filter(): void
+    {
+        Sanctum::actingAs($this->regularUser, ['creator:read']);
+        $this->get('/api/admin/transactions/export')->assertForbidden();
+        $this->get('/api/admin/payouts/export')->assertForbidden();
+
+        Sanctum::actingAs($this->admin, ['admin:payout']);
+        $txCsv = $this->get('/api/admin/transactions/export?status=paid')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+        $content = $txCsv->streamedContent();
+        $this->assertStringContainsString('ORD-ADM-PAID-1', $content);
+        $this->assertStringNotContainsString('ORD-ADM-PEND-1', $content);
+
+        $payoutCsv = $this->get('/api/admin/payouts/export')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+        $this->assertStringContainsString('No. Rekening', $payoutCsv->streamedContent());
     }
 }

@@ -1,5 +1,15 @@
 <!-- TAB: ADMIN OVERVIEW (RINGKASAN PLATFORM) -->
 <div id="panel-admin-overview" hidden class="space-y-6">
+    <section id="adminOnlyNotice" hidden class="rounded-2xl border border-sk-red-bright/40 bg-sk-card p-4">
+        <div class="flex flex-wrap items-center gap-2">
+            <x-badge variant="primary" size="xs">Mode Admin</x-badge>
+            <h3 class="text-sm font-semibold text-sk-text">Akun Administrator Tanpa Profil Kreator</h3>
+        </div>
+        <p class="mt-1.5 text-xs leading-relaxed text-sk-secondary">
+            Anda masuk sebagai administrator. Gunakan menu <strong>Ringkasan</strong>, <strong>Transaksi Global</strong>, <strong>Daftar Kreator</strong>, <strong>Admin Payout</strong>, dan <strong>Admin CS</strong> untuk operasional platform.
+        </p>
+    </section>
+
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
             <h2 class="text-lg font-semibold text-sk-text">Ringkasan Platform</h2>
@@ -75,6 +85,7 @@
         </div>
         <div class="flex flex-wrap gap-2">
             <x-button id="adminTxApplyBtn" type="button" size="sm">Terapkan</x-button>
+            <x-button id="adminTxExportBtn" type="button" variant="secondary" size="sm">Export CSV</x-button>
             <x-button id="adminTxRefreshBtn" type="button" variant="secondary" size="sm">Muat Ulang</x-button>
         </div>
     </div>

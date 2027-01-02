@@ -109,36 +109,37 @@
                 <article class="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-sk-card via-sk-card to-[#0D2116] p-5">
                     <p class="text-xs font-medium uppercase tracking-wider text-sk-secondary">Donasi Berhasil</p>
                     <p id="statCount" class="mt-2.5 text-2xl font-bold tracking-tight text-emerald-400">0</p>
-                    <p class="mt-2 text-xs leading-relaxed text-sk-secondary">Jumlah transaksi berstatus paid.</p>
+                    <p class="mt-2 text-xs leading-relaxed text-sk-secondary">Jumlah donasi berhasil.</p>
                 </article>
 
                 <article class="sk-card p-5">
                     <p class="text-xs font-medium uppercase tracking-wider text-sk-secondary">Payout Diproses</p>
                     <p id="statPendingPayout" class="mt-2.5 text-2xl font-bold tracking-tight text-[#FDE047]">Rp0</p>
-                    <p class="mt-2 text-xs leading-relaxed text-sk-secondary">Total pengajuan requested / approved.</p>
+                    <p class="mt-2 text-xs leading-relaxed text-sk-secondary">Payout sedang diproses.</p>
                 </article>
             </div>
 
             <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
                 <section class="sk-card flex flex-col p-5 xl:col-span-2">
-                    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h3 class="text-sm font-semibold text-sk-text">Grafik Pendapatan</h3>
-                            <p class="text-xs text-sk-secondary">Ringkasan tren donasi bersih berdasarkan waktu.</p>
+                            <p id="analyticsSummaryText" class="text-xs text-sk-secondary">Ringkasan donasi bersih 7 hari terakhir.</p>
                         </div>
-                        <x-badge variant="neutral" size="xs">Analytics Belum Tersedia</x-badge>
+                        <div class="inline-flex gap-1 rounded-xl border border-sk-border bg-sk-bg p-1" role="group" aria-label="Rentang grafik pendapatan">
+                            <button type="button" data-analytics-days="7" class="analytics-range-btn sk-btn sk-btn-primary px-3 py-1 text-xs">7 Hari</button>
+                            <button type="button" data-analytics-days="30" class="analytics-range-btn sk-btn sk-btn-ghost px-3 py-1 text-xs">30 Hari</button>
+                        </div>
                     </div>
-                    <x-empty-state
-                        class="flex-1"
-                        title="Grafik pendapatan belum tersedia"
-                        description="Endpoint analytics agregasi belum tersedia di server. Grafik akan ditampilkan otomatis menggunakan data aktual setelah API analytics siap."
-                    >
-                        <x-slot:icon>
-                            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" />
-                            </svg>
-                        </x-slot:icon>
-                    </x-empty-state>
+                    <div class="relative flex-1 rounded-xl border border-sk-border bg-sk-bg/70 p-4">
+                        <div id="analyticsChartTooltip" hidden class="pointer-events-none absolute z-10 rounded-lg border border-sk-red-bright/50 bg-[#140A0B]/95 px-2.5 py-1.5 text-[11px] shadow-lg">
+                            <p id="analyticsTipDate" class="font-mono text-sk-muted"></p>
+                            <p id="analyticsTipValue" class="font-semibold text-[#FF8A93]"></p>
+                            <p id="analyticsTipCount" class="text-[10px] text-sk-secondary"></p>
+                        </div>
+                        <div id="analyticsChartLoading" hidden class="flex h-48 items-center justify-center text-xs text-sk-secondary">Memuat grafik pendapatan...</div>
+                        <svg id="analyticsChartSvg" viewBox="0 0 640 200" class="h-52 w-full" role="img" aria-label="Grafik pendapatan donasi bersih"></svg>
+                    </div>
                 </section>
 
                 <section class="sk-card flex flex-col justify-between gap-5 p-5">
@@ -149,7 +150,7 @@
                         </div>
 
                         <div class="rounded-xl border border-sk-border bg-sk-bg/70 p-3.5">
-                            <p class="text-[11px] font-medium uppercase tracking-wider text-sk-muted">Status Realtime (Echo / Reverb)</p>
+                            <p class="text-[11px] font-medium uppercase tracking-wider text-sk-muted">Status Koneksi</p>
                             <div class="mt-2 flex items-center gap-2 text-sm font-medium text-sk-text">
                                 <span id="overviewRtDot" class="h-2.5 w-2.5 rounded-full bg-sk-muted"></span>
                                 <span id="overviewRtText">Menunggu koneksi</span>
@@ -158,7 +159,11 @@
 
                         <div class="space-y-2">
                             <p class="text-[11px] font-medium uppercase tracking-wider text-sk-muted">Halaman Donasi Publik</p>
-                            <p id="overviewDonateUrl" class="truncate rounded-xl border border-sk-border bg-sk-bg/70 px-3 py-2 font-mono text-xs text-sk-secondary">-</p>
+                            <div class="flex items-center gap-2">
+                                <p id="overviewDonateUrl" class="min-w-0 flex-1 truncate rounded-xl border border-sk-border bg-sk-bg/70 px-3 py-2 font-mono text-xs text-sk-secondary">-</p>
+                                <x-button id="overviewCopyDonateBtn" type="button" variant="secondary" size="sm">Salin</x-button>
+                                <a id="overviewOpenDonateBtn" href="#" target="_blank" rel="noopener noreferrer" class="sk-btn sk-btn-primary shrink-0 px-3 py-1.5 text-xs">Buka</a>
+                            </div>
                         </div>
                     </div>
 
@@ -723,16 +728,6 @@
 
         <!-- TAB: ADMIN PAYOUT -->
         <div id="panel-admin-payouts" hidden class="space-y-4">
-            <section id="adminOnlyNotice" hidden class="rounded-2xl border border-sk-red-bright/40 bg-sk-card p-5">
-                <div class="flex flex-wrap items-center gap-2">
-                    <x-badge variant="primary" size="xs">Mode Admin</x-badge>
-                    <h3 class="text-sm font-semibold text-sk-text">Akun Administrator Tanpa Profil Kreator</h3>
-                </div>
-                <p class="mt-2 text-xs leading-relaxed text-sk-secondary">
-                    Anda masuk sebagai administrator. Gunakan panel Admin Payout dan Admin CS untuk operasional platform.
-                </p>
-            </section>
-
             <section class="sk-card overflow-hidden">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-sk-border px-4 py-3">
                     <div>
@@ -749,6 +744,7 @@
                             <option value="rejected">Ditolak</option>
                         </select>
                         <x-button id="adminApplyFilterBtn" size="sm">Terapkan</x-button>
+                        <x-button id="adminPayoutExportBtn" type="button" variant="secondary" size="sm">Export CSV</x-button>
                         <x-button id="adminRefreshBtn" variant="secondary" size="sm">Muat Ulang</x-button>
                     </div>
                 </div>
